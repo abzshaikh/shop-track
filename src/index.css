@@ -1,0 +1,64 @@
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Custom scrollbar — subtle, matches surface tone in both themes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 140, 133, 0.35) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(127, 140, 133, 0.35);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(127, 140, 133, 0.55);
+}
+
+/* Keep MUI's own focus ring, but make it crisper for keyboard users */
+:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Respect the user's motion preference: collapse all animation/transition
+   durations to near-zero instead of disabling elements outright, so state
+   changes still happen — they just happen instantly. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-area {
+    box-shadow: none !important;
+    border: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+}

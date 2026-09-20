@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Every user's data lives under /users/{uid}/... — a user may only ever
+    // read or write documents nested under their OWN uid. This is enforced
+    // server-side, so a user id spoofed from the frontend can never be used
+    // to reach another user's shopping records.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      match /trips/{tripId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidTrip(request.resource.data);
+        allow update: if isOwner(uid) && isValidTrip(request.resource.data);
+      }
+
+      match /categories/{categoryId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /savedItems/{itemId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /budgets/{budgetId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /shoppingLists/{listId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Defense-in-depth: even if the UI validation is bypassed, reject
+    // shopping trips with impossible monetary values.
+    function isValidTrip(data) {
+      return data.subtotal is number && data.subtotal >= 0
+        && data.discountAmount is number && data.discountAmount >= 0
+        && data.discountAmount <= data.subtotal
+        && data.taxAmount is number && data.taxAmount >= 0
+        && data.otherCharges is number && data.otherCharges >= 0
+        && data.grandTotal is number && data.grandTotal >= 0
+        && data.items is list;
+    }
+  }
+}
