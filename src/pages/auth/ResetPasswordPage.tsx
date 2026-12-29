@@ -3,24 +3,22 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
-import { Alert, Button, Link, TextField } from "@mui/material";
-import Stack from "../../components/common/Stack";
+import { Alert, Box, Button, LinearProgress } from "@mui/material";
 import { confirmPasswordReset, verifyPasswordResetCode } from "firebase/auth";
 import { auth } from "../../firebase/config";
 import AuthLayout from "./AuthLayout";
+import { passwordRule } from "./passwordRule";
+import BusyButton from "../../components/common/BusyButton";
+import PasswordField from "../../components/common/PasswordField";
 import { getFriendlyErrorMessage } from "../../lib/errors";
 
 const schema = z
   .object({
-    password: z
-      .string()
-      .min(6, "Password must be at least 6 characters")
-      .regex(/[A-Za-z]/, "Password must include a letter")
-      .regex(/[0-9]/, "Password must include a number"),
-    confirmPassword: z.string().min(1, "Please confirm your password"),
+    password: passwordRule,
+    confirmPassword: z.string().min(1, "Type the password again."),
   })
   .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match",
+    message: "The two passwords are different. Type the same one in both.",
     path: ["confirmPassword"],
   });
 type FormValues = z.infer<typeof schema>;
@@ -35,7 +33,7 @@ export default function ResetPasswordPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { password: "", confirmPassword: "" } });
+  } = useForm<FormValues>({ resolver: zodResolver(schema), mode: "onTouched", defaultValues: { password: "", confirmPassword: "" } });
 
   useEffect(() => {
     if (!oobCode) {
@@ -57,65 +55,63 @@ export default function ResetPasswordPage() {
       await confirmPasswordReset(auth, oobCode, values.password);
       setStatus("done");
     } catch (e) {
-      setError(getFriendlyErrorMessage(e, "Unable to reset your password."));
+      setError(getFriendlyErrorMessage(e, "We couldn't change your password. Check your connection and try again."));
     }
   };
 
   if (status === "checking") {
-    return <AuthLayout title="Verifying link…">{null}</AuthLayout>;
+    return (
+      <AuthLayout title="Checking your link">
+        <LinearProgress className="loader-delay" aria-label="Checking your link" />
+      </AuthLayout>
+    );
   }
 
   if (status === "invalid") {
     return (
-      <AuthLayout title="Link expired or invalid">
-        <Stack spacing={2}>
-          <Alert severity="error">This password reset link is invalid or has expired.</Alert>
-          <Link component={RouterLink} to="/forgot-password" variant="body2" textAlign="center">
-            Request a new link
-          </Link>
-        </Stack>
+      <AuthLayout title="This link has expired" subtitle="Reset links work once and only for a short time. Ask for a new one and use the latest email.">
+        <Button component={RouterLink} to="/forgot-password" variant="contained" size="large" fullWidth>
+          Send a new link
+        </Button>
       </AuthLayout>
     );
   }
 
   if (status === "done") {
     return (
-      <AuthLayout title="Password updated">
-        <Stack spacing={2}>
-          <Alert severity="success">Your password has been reset. You can now log in.</Alert>
-          <Link component={RouterLink} to="/login" variant="body2" textAlign="center">
-            Go to login
-          </Link>
-        </Stack>
+      <AuthLayout title="Password changed" subtitle="Use your new password from now on.">
+        <Button component={RouterLink} to="/login" variant="contained" size="large" fullWidth>
+          Log in
+        </Button>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout title="Set a new password" subtitle={email ? `Resetting password for ${email}` : undefined}>
+    <AuthLayout title="Choose a new password" subtitle={email ? `For ${email}` : undefined}>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <Stack spacing={2}>
+        <Box sx={{ display: "grid", gap: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
-          <TextField
+          <PasswordField
             label="New password"
-            type="password"
-            fullWidth
+            required
+            autoComplete="new-password"
             {...register("password")}
             error={!!errors.password}
-            helperText={errors.password?.message}
+            helperText={errors.password?.message ?? "At least 6 characters, with a letter and a number."}
           />
-          <TextField
-            label="Confirm new password"
-            type="password"
-            fullWidth
+          <PasswordField
+            label="New password again"
+            required
+            autoComplete="new-password"
             {...register("confirmPassword")}
             error={!!errors.confirmPassword}
             helperText={errors.confirmPassword?.message}
           />
-          <Button type="submit" variant="contained" size="large" disabled={isSubmitting}>
-            {isSubmitting ? "Updating…" : "Update Password"}
-          </Button>
-        </Stack>
+          <BusyButton type="submit" size="large" busy={isSubmitting} busyLabel="Changing…">
+            Change password
+          </BusyButton>
+        </Box>
       </form>
     </AuthLayout>
   );

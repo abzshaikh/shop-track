@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 const BASE = "http://127.0.0.1:5173";
 const errors = [];
 
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const page = await browser.newPage();
 page.on("console", (msg) => {
   if (msg.type() === "error") errors.push(`[console] ${msg.text()}`);
@@ -38,7 +38,7 @@ await step("register page renders with validation-ready fields", async () => {
   await page.goto(`${BASE}/register`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("text=Create your account");
   await page.getByRole("button", { name: /create account/i }).click();
-  await page.waitForSelector("text=First name is required");
+  await page.waitForSelector("text=Enter your first name.");
 });
 
 await step("forgot password page renders", async () => {
@@ -49,13 +49,13 @@ await step("forgot password page renders", async () => {
 await step("unknown route without auth redirects to /login (protected 404)", async () => {
   await page.goto(`${BASE}/this-route-does-not-exist`, { waitUntil: "domcontentloaded" });
   // NotFoundPage is public (not wrapped in Shell), should just render 404
-  await page.waitForSelector("text=404");
+  await page.waitForSelector("text=This page isn't here");
 });
 
 await step("login form validation works client-side", async () => {
   await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /log in/i }).click();
-  await page.waitForSelector("text=Email is required");
+  await page.waitForSelector("text=Enter your email address.");
 });
 
 await step("dark mode toggle available on auth-only pages is N/A; verify theme CSS loaded", async () => {

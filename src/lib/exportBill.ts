@@ -71,7 +71,7 @@ export function exportTripToPdf(trip: ShoppingTrip, currency: Currency = "INR") 
       formatCurrency(it.total, currency),
     ]),
     styles: { fontSize: 9 },
-    headStyles: { fillColor: [46, 125, 91] },
+    headStyles: { fillColor: [23, 20, 15] },
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

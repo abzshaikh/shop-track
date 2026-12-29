@@ -4,30 +4,19 @@
 //
 // OCR + regex parsing is never perfect, so nothing here is auto-saved: the
 // user always lands on an editable review table (rows can be fixed, removed,
-// or added) and the items only reach the cart when they press "Add to Cart".
+// or added) and the items only reach the trip when they press "Add items".
 import { useRef, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  LinearProgress,
-  TextField,
-  Typography,
-} from "@mui/material";
-import Stack from "./common/Stack";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
-import PhotoCameraIcon from "@mui/icons-material/PhotoCamera";
+import { Alert, Box, Button, Checkbox, LinearProgress, TextField, Typography } from "@mui/material";
+import UploadFileIcon from "@mui/icons-material/UploadFileOutlined";
+import PhotoCameraIcon from "@mui/icons-material/PhotoCameraOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import AddIcon from "@mui/icons-material/Add";
+import { format, parseISO } from "date-fns";
+import IconAction from "./common/IconAction";
+import SlideOver from "./common/SlideOver";
 import { v4 as uuid } from "uuid";
 import { parseReceiptText } from "../lib/receiptParser";
-import { formatCurrency } from "../lib/currency";
+import { formatCurrency, pluralise } from "../lib/currency";
 import type { Currency } from "../types";
 
 interface ReviewRow {
@@ -92,7 +81,7 @@ export default function ScanBillDialog({ open, onClose, onConfirm, currency }: S
     setImagePreview(URL.createObjectURL(file));
     setStage("scanning");
     setProgress(0);
-    setProgressLabel("Loading OCR engine…");
+    setProgressLabel("Getting ready to read…");
     try {
       // Lazy-loaded so the ~2MB Tesseract.js bundle is never fetched unless
       // someone actually opens the scan dialog.
@@ -100,10 +89,8 @@ export default function ScanBillDialog({ open, onClose, onConfirm, currency }: S
       const result = await Tesseract.recognize(file, "eng", {
         logger: (m) => {
           if (m.status === "recognizing text") {
-            setProgressLabel("Reading receipt…");
+            setProgressLabel("Reading the bill…");
             setProgress(Math.round((m.progress || 0) * 100));
-          } else if (m.status) {
-            setProgressLabel(m.status.charAt(0).toUpperCase() + m.status.slice(1));
           }
         },
       });
@@ -122,12 +109,13 @@ export default function ScanBillDialog({ open, onClose, onConfirm, currency }: S
       );
       if (parsed.items.length === 0) {
         setError(
-          "Couldn't confidently detect any line items on this receipt. Try a clearer, well-lit photo, or add items manually below."
+          "No items could be read from this photo. Add lines below, or scan again with a brighter, straighter photo."
         );
       }
       setStage("review");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong reading this image. Please try another photo.");
+      console.error("Bill scan failed", e);
+      setError("This photo couldn't be read. Check your connection, or try another photo.");
       setStage("start");
     }
   };
@@ -147,6 +135,10 @@ export default function ScanBillDialog({ open, onClose, onConfirm, currency }: S
   const includedRows = rows.filter((r) => r.include && r.itemName.trim() && Number(r.quantity) > 0 && Number(r.unitPrice) >= 0);
 
   const handleConfirm = () => {
+    if (includedRows.length === 0) {
+      setError("Tick at least one line that has a name and a quantity, then add it.");
+      return;
+    }
     onConfirm({
       items: includedRows.map((r) => ({
         itemName: r.itemName.trim(),
@@ -160,140 +152,96 @@ export default function ScanBillDialog({ open, onClose, onConfirm, currency }: S
     onClose();
   };
 
+  const confirmLabel = includedRows.length ? `Add ${pluralise(includedRows.length, "item")}` : "Add items";
+  const found = [storeName && `Shop: ${storeName}`, date && `Date: ${format(parseISO(date), "d MMM yyyy")}`, grandTotal !== undefined && `Total on the bill: ${formatCurrency(grandTotal, currency)}`].filter(Boolean);
+
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Scan Bill</DialogTitle>
-      <DialogContent>
-        {error && (
-          <Alert severity={stage === "review" ? "warning" : "error"} sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-
-        {stage === "start" && (
-          <Stack spacing={2} sx={{ py: 2 }}>
-            <Typography color="text.secondary">
-              Take a photo of a receipt or upload one from your device. This runs entirely on your device — the
-              image is never uploaded anywhere — and you'll be able to review and fix everything before it's added
-              to your cart.
-            </Typography>
-            <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
-              <Button
-                variant="contained"
-                startIcon={<PhotoCameraIcon />}
-                onClick={() => cameraInputRef.current?.click()}
-              >
-                Take Photo
-              </Button>
-              <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => fileInputRef.current?.click()}>
-                Upload Image
-              </Button>
-            </Stack>
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={(e) => handleFile(e.target.files?.[0])}
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => handleFile(e.target.files?.[0])}
-            />
-          </Stack>
-        )}
-
-        {stage === "scanning" && (
-          <Stack spacing={2} sx={{ py: 3 }}>
-            {imagePreview && (
-              <Box
-                component="img"
-                src={imagePreview}
-                alt="Receipt preview"
-                sx={{ maxHeight: 200, objectFit: "contain", mx: "auto", borderRadius: 1, border: "1px solid", borderColor: "divider" }}
-              />
-            )}
-            <Typography align="center" color="text.secondary">
-              {progressLabel || "Reading receipt…"}
-            </Typography>
-            <LinearProgress variant={progress > 0 ? "determinate" : "indeterminate"} value={progress} />
-          </Stack>
-        )}
-
-        {stage === "review" && (
-          <Stack spacing={2} sx={{ py: 1 }}>
-            <Typography variant="body2" color="text.secondary">
-              Here's what we could read. Fix anything that's wrong, remove lines that aren't items, and add anything
-              we missed — nothing is saved until you add it to your cart.
-            </Typography>
-
-            {(storeName || date || grandTotal !== undefined) && (
-              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-                {storeName && <Alert severity="info" sx={{ py: 0 }}>Store: {storeName}</Alert>}
-                {date && <Alert severity="info" sx={{ py: 0 }}>Date: {date}</Alert>}
-                {grandTotal !== undefined && (
-                  <Alert severity="info" sx={{ py: 0 }}>Total on receipt: {formatCurrency(grandTotal, currency)}</Alert>
-                )}
-              </Stack>
-            )}
-
-            <Stack spacing={1}>
-              {rows.map((row) => (
-                <Stack key={row.id} direction="row" spacing={1} alignItems="center">
-                  <Checkbox
-                    checked={row.include}
-                    onChange={(e) => updateRow(row.id, { include: e.target.checked })}
-                  />
-                  <TextField
-                    size="small"
-                    label="Item"
-                    value={row.itemName}
-                    onChange={(e) => updateRow(row.id, { itemName: e.target.value })}
-                    sx={{ flex: 2, minWidth: 100 }}
-                  />
-                  <TextField
-                    size="small"
-                    label="Qty"
-                    type="number"
-                    value={row.quantity}
-                    onChange={(e) => updateRow(row.id, { quantity: e.target.value })}
-                    sx={{ width: 80 }}
-                    slotProps={{ htmlInput: { min: 0, step: "any" } }}
-                  />
-                  <TextField
-                    size="small"
-                    label="Price"
-                    type="number"
-                    value={row.unitPrice}
-                    onChange={(e) => updateRow(row.id, { unitPrice: e.target.value })}
-                    sx={{ width: 100 }}
-                    slotProps={{ htmlInput: { min: 0, step: "any" } }}
-                  />
-                  <IconButton size="small" onClick={() => removeRow(row.id)}>
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </Stack>
-              ))}
-            </Stack>
-
-            <Button startIcon={<AddCircleOutlineIcon />} onClick={addBlankRow} sx={{ alignSelf: "flex-start" }}>
-              Add a line
+    <SlideOver
+      open={open}
+      title="Scan bill"
+      description={stage === "review" ? "Fix anything that was misread. Nothing is added until you say so." : undefined}
+      onClose={handleClose}
+      width={600}
+      footer={
+        <>
+          <Button onClick={handleClose}>{stage === "review" ? "Discard scan" : "Cancel"}</Button>
+          {stage === "review" && (
+            <Button variant="contained" onClick={handleConfirm}>
+              {confirmLabel}
             </Button>
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={handleClose}>{stage === "review" ? "Discard" : "Cancel"}</Button>
-        {stage === "review" && (
-          <Button variant="contained" onClick={handleConfirm} disabled={includedRows.length === 0}>
-            Add {includedRows.length || ""} Item{includedRows.length === 1 ? "" : "s"} to Cart
+          )}
+        </>
+      }
+    >
+      {error && (
+        <Alert severity={stage === "review" ? "warning" : "error"} sx={{ mb: 2 }}>
+          {error}
+        </Alert>
+      )}
+
+      {stage === "start" && (
+        <>
+          <Typography sx={{ maxWidth: "60ch" }}>
+            Take a photo of a paper bill, or pick one you already have. You can check every line before it goes on your trip.
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 1, maxWidth: "60ch" }}>
+            The photo is read on this device and never uploaded. Flat, bright and straight works best.
+          </Typography>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 3 }}>
+            <Button variant="contained" startIcon={<PhotoCameraIcon />} onClick={() => cameraInputRef.current?.click()}>
+              Take photo
+            </Button>
+            <Button variant="outlined" startIcon={<UploadFileIcon />} onClick={() => fileInputRef.current?.click()}>
+              Choose photo
+            </Button>
+          </Box>
+          <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden aria-label="Take photo" onChange={(e) => handleFile(e.target.files?.[0])} />
+          <input ref={fileInputRef} type="file" accept="image/*" hidden aria-label="Choose photo" onChange={(e) => handleFile(e.target.files?.[0])} />
+        </>
+      )}
+
+      {stage === "scanning" && (
+        <Box sx={{ display: "grid", gap: 2 }}>
+          {imagePreview && <Box component="img" src={imagePreview} alt="The bill being read" sx={{ maxWidth: "100%", maxHeight: 280, objectFit: "contain", mx: "auto", borderRadius: "8px", border: 1, borderColor: "divider" }} />}
+          <Typography role="status" color="text.secondary" align="center">
+            {progressLabel}
+          </Typography>
+          <LinearProgress aria-label="Reading bill" variant={progress > 0 ? "determinate" : "indeterminate"} value={progress} />
+        </Box>
+      )}
+
+      {stage === "review" && (
+        <>
+          {found.length > 0 && (
+            <Box sx={{ mb: 3, p: 2, borderRadius: "8px", bgcolor: "sunken", border: 1, borderColor: "divider" }}>
+              {found.map((f) => (
+                <Typography key={String(f)} sx={{ overflowWrap: "anywhere" }}>{f}</Typography>
+              ))}
+            </Box>
+          )}
+          <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
+            {rows.map((row, i) => {
+              const n = row.itemName.trim() || `line ${i + 1}`;
+              return (
+                <Box
+                  component="li"
+                  key={row.id}
+                  sx={{ display: "grid", columnGap: 1, rowGap: 1, alignItems: "end", py: 2, borderTop: 1, borderColor: "divider", gridTemplateColumns: { xs: "44px repeat(2, minmax(0, 1fr)) 44px", sm: "44px minmax(0, 1fr) 88px 112px 44px" }, opacity: row.include ? 1 : 0.6 }}
+                >
+                  <Checkbox checked={row.include} onChange={(e) => updateRow(row.id, { include: e.target.checked })} slotProps={{ input: { "aria-label": `Include ${n}` } }} sx={{ width: 44, height: 48 }} />
+                  <TextField label="Item" value={row.itemName} onChange={(e) => updateRow(row.id, { itemName: e.target.value })} sx={{ gridColumn: { xs: "2 / 4", sm: "auto" } }} />
+                  <TextField label="Quantity" type="number" value={row.quantity} onChange={(e) => updateRow(row.id, { quantity: e.target.value })} sx={{ gridColumn: { xs: "2", sm: "auto" }, gridRow: { xs: 2, sm: "auto" } }} slotProps={{ htmlInput: { min: 0, step: "any", inputMode: "decimal" } }} />
+                  <TextField label="Price" type="number" value={row.unitPrice} onChange={(e) => updateRow(row.id, { unitPrice: e.target.value })} sx={{ gridColumn: { xs: "3", sm: "auto" }, gridRow: { xs: 2, sm: "auto" } }} slotProps={{ htmlInput: { min: 0, step: "any", inputMode: "decimal" } }} />
+                  <IconAction label={`Remove ${n}`} tooltip="Remove line" icon={DeleteOutlineIcon} danger onClick={() => removeRow(row.id)} sx={{ gridColumn: { xs: "4", sm: "auto" }, gridRow: { xs: 1, sm: "auto" }, height: 48 }} />
+                </Box>
+              );
+            })}
+          </Box>
+          <Button startIcon={<AddIcon />} onClick={addBlankRow} sx={{ mt: 1 }}>
+            Add line
           </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+        </>
+      )}
+    </SlideOver>
   );
 }

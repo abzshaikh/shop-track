@@ -1,57 +1,88 @@
-import { useMemo, useState } from "react";
-import { Box, Button, Card, CardContent, Chip, Dialog, DialogContent, DialogTitle, Grid, IconButton, MenuItem, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
-import Stack from "../components/common/Stack";
+import { useMemo, useState, type FormEvent } from "react";
+import { Box, Button, Card, InputAdornment, Link, MenuItem, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import TimelineOutlinedIcon from "@mui/icons-material/TimelineOutlined";
-import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import { format, parseISO } from "date-fns";
 import { useAuth } from "../contexts/AuthContext";
 import { useShoppingData } from "../contexts/DataContext";
 import { useToast } from "../contexts/ToastContext";
+import { TABULAR } from "../contexts/ThemeModeContext";
 import * as savedItemsService from "../services/savedItemsService";
-import { UNITS, type SavedItem, type Unit } from "../types";
+import { CURRENCIES, UNITS, type SavedItem, type Unit } from "../types";
 import { formatCurrency } from "../lib/currency";
-import { getFriendlyErrorMessage } from "../lib/errors";
+import BusyButton from "../components/common/BusyButton";
 import ConfirmDialog from "../components/common/ConfirmDialog";
 import EmptyState from "../components/common/EmptyState";
-import { CardListSkeleton } from "../components/common/LoadingState";
-import { PageHeader, Reveal, StaggerGroup, StaggerItem, HoverLift } from "../components/common/Motion";
+import IconAction from "../components/common/IconAction";
+import PageHeader from "../components/common/PageHeader";
+import Pager, { usePages } from "../components/common/Pager";
+import SearchField from "../components/common/SearchField";
+import SlideOver from "../components/common/SlideOver";
+import StatStrip from "../components/common/StatStrip";
+import { RowsSkeleton } from "../components/common/LoadingState";
 
 const emptyForm = { name: "", category: "", defaultUnit: "Piece" as Unit, lastPrice: "" };
+
+function priceStats(item: SavedItem) {
+  const prices = item.priceHistory.map((p) => p.price);
+  if (prices.length === 0) return null;
+  const sorted = [...item.priceHistory].sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    current: sorted[0]?.price ?? item.lastPrice,
+    previous: sorted[1]?.price,
+    lowest: Math.min(...prices),
+    highest: Math.max(...prices),
+    average: prices.reduce((s, p) => s + p, 0) / prices.length,
+  };
+}
 
 export default function MyItemsPage() {
   const { user, profile } = useAuth();
   const { savedItems, categories, loading, refreshSavedItems } = useShoppingData();
-  const { showToast } = useToast();
+  const { showToast, showError } = useToast();
   const currency = profile?.currency || "INR";
+  const symbol = CURRENCIES.find((c) => c.code === currency)?.symbol ?? currency;
+  const fmt = (v: number) => formatCurrency(v, currency);
 
   const [form, setForm] = useState(emptyForm);
+  const [formOpen, setFormOpen] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [historyItem, setHistoryItem] = useState<SavedItem | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SavedItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [search, setSearch] = useState("");
 
-  const filtered = useMemo(
-    () => savedItems.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase())),
-    [savedItems, search]
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return savedItems.filter((i) => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
+  }, [savedItems, search]);
+  const { visible, ...pager } = usePages(filtered);
 
-  const handleAdd = async () => {
-    if (!user || !form.name.trim()) return;
+  const categoryNames = useMemo(() => Array.from(new Set([...categories.map((c) => c.name), "Other"])), [categories]);
+  const category = form.category || "Other";
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = form.name.trim();
+    if (!name) {
+      setNameError("Enter the item's name.");
+      return;
+    }
+    if (savedItems.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
+      setNameError("This item is already saved. Search for it in the list to see its prices.");
+      return;
+    }
+    if (!user || saving) return;
     setSaving(true);
     try {
-      await savedItemsService.createSavedItem(user.uid, {
-        name: form.name.trim(),
-        category: form.category || "Other",
-        defaultUnit: form.defaultUnit,
-        lastPrice: Number(form.lastPrice) || 0,
-      });
+      await savedItemsService.createSavedItem(user.uid, { name, category, defaultUnit: form.defaultUnit, lastPrice: Math.max(0, Number(form.lastPrice) || 0) });
       await refreshSavedItems();
       setForm(emptyForm);
+      setFormOpen(false);
       showToast("Item saved");
-    } catch (e) {
-      showToast(getFriendlyErrorMessage(e, "Unable to save item."), "error");
+    } catch (err) {
+      showError(err, "We couldn't save this item. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
@@ -59,199 +90,204 @@ export default function MyItemsPage() {
 
   const handleDelete = async () => {
     if (!user || !pendingDelete) return;
+    setDeleting(true);
     try {
       await savedItemsService.deleteSavedItem(user.uid, pendingDelete.id);
       await refreshSavedItems();
       showToast("Item removed");
     } catch (e) {
-      showToast(getFriendlyErrorMessage(e, "Unable to remove item."), "error");
+      showError(e, "We couldn't remove this item, so it's still here. Check your connection and try again.");
     } finally {
+      setDeleting(false);
       setPendingDelete(null);
     }
   };
 
-  const priceStats = (item: SavedItem) => {
-    const prices = item.priceHistory.map((p) => p.price);
-    if (prices.length === 0) return null;
-    const sorted = [...item.priceHistory].sort((a, b) => b.date.localeCompare(a.date));
-    return {
-      current: sorted[0]?.price ?? item.lastPrice,
-      previous: sorted[1]?.price,
-      lowest: Math.min(...prices),
-      highest: Math.max(...prices),
-      average: prices.reduce((s, p) => s + p, 0) / prices.length,
-    };
+  const openForm = () => {
+    setNameError(null);
+    setFormOpen(true);
   };
+  const saveButton = (
+    <Button variant="contained" startIcon={<AddIcon />} onClick={openForm}>
+      Save item
+    </Button>
+  );
+  const stats = historyItem ? priceStats(historyItem) : null;
 
   return (
-    <Box>
-      <PageHeader
-        title="My Items"
-        subtitle="Save your frequently purchased items to add them to a cart faster and track their price over time."
-      />
+    <>
+      <PageHeader title="My items" description="Things you buy often and what you last paid. New items are saved here when you add a trip." action={saveButton} />
 
-      <Reveal delay={0.05}>
-      <Card variant="outlined" sx={{ mb: 3 }}>
-        <CardContent>
-          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-            Add Item
-          </Typography>
-          <Grid container spacing={1.5}>
-            <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
-              <TextField label="Item name" fullWidth value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-            </Grid>
-            <Grid size={{ xs: 6, sm: 6, lg: 2 }}>
-              <TextField label="Category" select fullWidth value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
-                {categories.map((c) => (
-                  <MenuItem key={c.id} value={c.name}>
-                    {c.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
-              <TextField label="Default unit" select fullWidth value={form.defaultUnit} onChange={(e) => setForm((f) => ({ ...f, defaultUnit: e.target.value as Unit }))}>
-                {UNITS.map((u) => (
-                  <MenuItem key={u} value={u}>
-                    {u}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
-              <TextField label="Last price" type="number" fullWidth value={form.lastPrice} onChange={(e) => setForm((f) => ({ ...f, lastPrice: e.target.value }))} />
-            </Grid>
-            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
-              <Button fullWidth variant="contained" sx={{ height: "100%" }} startIcon={<AddIcon />} disabled={saving || !form.name.trim()} onClick={handleAdd}>
-                Add
-              </Button>
-            </Grid>
-          </Grid>
-        </CardContent>
+      <Card>
+        <Box sx={{ p: 2, maxWidth: 480 }}>
+          <SearchField label="Search items" placeholder="Item or category" value={search} onChange={setSearch} />
+        </Box>
+        {loading ? (
+          <Box sx={{ borderTop: 1, borderColor: "divider" }}>
+            <RowsSkeleton />
+          </Box>
+        ) : filtered.length === 0 ? (
+          <Box sx={{ borderTop: 1, borderColor: "divider" }}>
+            {savedItems.length === 0 ? (
+              <EmptyState title="No saved items yet" description="Save something you buy often to follow its price from trip to trip." action={saveButton} />
+            ) : (
+              <EmptyState title="No items match" description="Try another word, or clear the search to see everything." action={<Button variant="contained" onClick={() => setSearch("")}>Clear search</Button>} />
+            )}
+          </Box>
+        ) : (
+          <TableContainer sx={{ borderTop: 1, borderColor: "divider" }}>
+            <Table aria-label="Saved items">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ pl: { xs: 2, sm: 3 } }}>Item</TableCell>
+                  <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>Category</TableCell>
+                  <TableCell align="right">Last price</TableCell>
+                  <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>Change</TableCell>
+                  <TableCell><span className="visually-hidden">Actions</span></TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {visible.map((item) => {
+                  const s = priceStats(item);
+                  const change = s?.previous !== undefined ? s.current - s.previous : 0;
+                  return (
+                    <TableRow key={item.id} sx={{ height: 60 }}>
+                      <TableCell sx={{ pl: { xs: 2, sm: 3 }, py: 0.5, overflowWrap: "break-word" }}>
+                        {s ? (
+                          <Link underline="hover" component="button" type="button" onClick={() => setHistoryItem(item)} aria-label={`View price history for ${item.name}`} sx={{ textAlign: "left", minHeight: 44, minWidth: 44, fontSize: "1rem" }}>
+                            {item.name}
+                          </Link>
+                        ) : (
+                          item.name
+                        )}
+                        <Typography variant="body2" color="text.secondary" sx={{ display: { sm: "none" }, mt: -0.5, pb: 0.5 }}>
+                          {item.category}
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ display: { xs: "none", sm: "table-cell" } }}>{item.category}</TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: "nowrap", ...TABULAR }}>
+                        <Typography component="span" sx={{ fontWeight: 500 }}>{fmt(item.lastPrice)}</Typography>
+                        <Typography variant="body2" color="text.secondary">per {item.defaultUnit.toLowerCase()}</Typography>
+                      </TableCell>
+                      <TableCell sx={{ display: { xs: "none", sm: "table-cell" }, whiteSpace: "nowrap", color: change > 0 ? "error.main" : change < 0 ? "success.main" : "text.secondary", ...TABULAR }}>
+                        {change > 0 ? `Up ${fmt(change)}` : change < 0 ? `Down ${fmt(-change)}` : "No change"}
+                      </TableCell>
+                      <TableCell align="right" sx={{ py: 0.5, pl: 0, pr: 1 }}>
+                        <IconAction label={`Remove ${item.name}`} tooltip="Remove item" icon={DeleteOutlineIcon} danger onClick={() => setPendingDelete(item)} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+        {!loading && <Pager {...pager} noun="items" />}
       </Card>
-      </Reveal>
 
-      <TextField
-        placeholder="Search your items…"
-        fullWidth
-        size="small"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        sx={{ mb: 2, maxWidth: 360 }}
-      />
+      <SlideOver
+        open={formOpen}
+        title="Save item"
+        onClose={() => setFormOpen(false)}
+        onSubmit={handleAdd}
+        footer={
+          <>
+            <Button onClick={() => setFormOpen(false)}>Cancel</Button>
+            <BusyButton type="submit" busy={saving} busyLabel="Saving…">
+              Save item
+            </BusyButton>
+          </>
+        }
+      >
+        <Box sx={{ display: "grid", gap: 2 }}>
+          <TextField
+            autoFocus
+            label="Item"
+            required
+            fullWidth
+            placeholder="e.g. Olive oil"
+            value={form.name}
+            onChange={(e) => { setForm((f) => ({ ...f, name: e.target.value })); setNameError(null); }}
+            onFocus={() => setNameError(null)}
+            error={!!nameError}
+            helperText={nameError}
+          />
+          <TextField label="Category" select fullWidth value={category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
+            {categoryNames.map((c) => (
+              <MenuItem key={c} value={c}>
+                {c}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField label="Usual unit" select fullWidth value={form.defaultUnit} onChange={(e) => setForm((f) => ({ ...f, defaultUnit: e.target.value as Unit }))}>
+            {UNITS.map((u) => (
+              <MenuItem key={u} value={u}>
+                {u}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            label="Last price (optional)"
+            type="number"
+            fullWidth
+            placeholder="0.00"
+            value={form.lastPrice}
+            onChange={(e) => setForm((f) => ({ ...f, lastPrice: e.target.value }))}
+            slotProps={{ htmlInput: { min: 0, step: "any", inputMode: "decimal" }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+          />
+        </Box>
+      </SlideOver>
 
-      {loading ? (
-        <CardListSkeleton count={4} />
-      ) : filtered.length === 0 ? (
-        <Card variant="outlined">
-          <EmptyState icon={Inventory2OutlinedIcon} title="No saved items yet" description="Items you buy will also be saved here automatically after your first shopping trip." />
-        </Card>
-      ) : (
-        <StaggerGroup>
-        <Grid container spacing={2}>
-          {filtered.map((item) => {
-            const stats = priceStats(item);
-            return (
-              <Grid size={{ xs: 12, sm: 6, md: 4 }} key={item.id}>
-                <StaggerItem sx={{ height: "100%" }}>
-                <HoverLift sx={{ height: "100%" }}>
-                <Card variant="outlined" sx={{ height: "100%" }}>
-                  <CardContent>
-                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                      <Box>
-                        <Typography fontWeight={600}>{item.name}</Typography>
-                        <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
-                          <Chip size="small" label={item.category} />
-                          <Chip size="small" variant="outlined" label={item.defaultUnit} />
-                        </Stack>
-                      </Box>
-                      <IconButton size="small" onClick={() => setPendingDelete(item)}>
-                        <DeleteOutlineIcon fontSize="small" />
-                      </IconButton>
-                    </Stack>
-                    <Typography variant="h6" fontWeight={800} sx={{ mt: 1.5 }}>
-                      {formatCurrency(item.lastPrice, currency)}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Last price
-                    </Typography>
-                    <Box sx={{ mt: 1 }}>
-                      <Button size="small" startIcon={<TimelineOutlinedIcon />} onClick={() => setHistoryItem(item)} disabled={!stats}>
-                        Price history
-                      </Button>
-                    </Box>
-                  </CardContent>
-                </Card>
-                </HoverLift>
-                </StaggerItem>
-              </Grid>
-            );
-          })}
-        </Grid>
-        </StaggerGroup>
-      )}
-
-      <Dialog open={!!historyItem} onClose={() => setHistoryItem(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>{historyItem?.name} — Price History</DialogTitle>
-        <DialogContent>
-          {historyItem &&
-            (() => {
-              const stats = priceStats(historyItem);
-              return (
-                <Box>
-                  {stats && (
-                    <Grid container spacing={1.5} sx={{ mb: 2 }}>
-                      {[
-                        { label: "Current", value: stats.current },
-                        { label: "Previous", value: stats.previous },
-                        { label: "Lowest", value: stats.lowest },
-                        { label: "Highest", value: stats.highest },
-                        { label: "Average", value: stats.average },
-                      ].map((s) => (
-                        <Grid size={{ xs: 6, sm: 4 }} key={s.label}>
-                          <Typography variant="caption" color="text.secondary">
-                            {s.label}
-                          </Typography>
-                          <Typography fontWeight={600}>
-                            {s.value !== undefined ? formatCurrency(s.value, currency) : "—"}
-                          </Typography>
-                        </Grid>
+      <SlideOver open={!!historyItem} title={historyItem?.name ?? ""} description="Price history" onClose={() => setHistoryItem(null)} width={560}>
+        {historyItem && stats && (
+          <Box sx={{ display: "grid", gap: 3 }}>
+            <StatStrip
+              stats={[
+                { label: "Now", value: fmt(stats.current) },
+                { label: "Before", value: stats.previous !== undefined ? fmt(stats.previous) : "None yet" },
+                { label: "Average", value: fmt(stats.average) },
+                { label: "Lowest", value: fmt(stats.lowest) },
+                { label: "Highest", value: fmt(stats.highest) },
+              ]}
+            />
+            <Card>
+              <TableContainer>
+                <Table aria-label={`Prices paid for ${historyItem.name}`}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Date</TableCell>
+                      <TableCell>Shop</TableCell>
+                      <TableCell align="right">Price</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {[...historyItem.priceHistory]
+                      .sort((a, b) => b.date.localeCompare(a.date))
+                      .map((p, idx) => (
+                        <TableRow key={idx}>
+                          <TableCell sx={{ whiteSpace: "nowrap", ...TABULAR }}>{format(parseISO(p.date), "d MMM yyyy")}</TableCell>
+                          <TableCell sx={{ color: p.store ? undefined : "text.secondary", overflowWrap: "anywhere" }}>{p.store || "Not recorded"}</TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: "nowrap", ...TABULAR }}>{fmt(p.price)}</TableCell>
+                        </TableRow>
                       ))}
-                    </Grid>
-                  )}
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Date</TableCell>
-                        <TableCell>Store</TableCell>
-                        <TableCell align="right">Price</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {[...historyItem.priceHistory]
-                        .sort((a, b) => b.date.localeCompare(a.date))
-                        .map((p, idx) => (
-                          <TableRow key={idx}>
-                            <TableCell>{format(parseISO(p.date), "d MMM yyyy")}</TableCell>
-                            <TableCell>{p.store || "—"}</TableCell>
-                            <TableCell align="right">{formatCurrency(p.price, currency)}</TableCell>
-                          </TableRow>
-                        ))}
-                    </TableBody>
-                  </Table>
-                </Box>
-              );
-            })()}
-        </DialogContent>
-      </Dialog>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Card>
+          </Box>
+        )}
+      </SlideOver>
 
       <ConfirmDialog
         open={!!pendingDelete}
-        title="Remove saved item?"
-        message={`"${pendingDelete?.name}" will be removed from My Items. Past shopping trips are not affected.`}
+        title={`Remove "${pendingDelete?.name ?? ""}"?`}
+        message="Its price history goes with it, and that can't be undone. Trips you already saved are not affected."
+        confirmLabel="Remove item"
+        busyLabel="Removing…"
+        loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setPendingDelete(null)}
       />
-    </Box>
+    </>
   );
 }

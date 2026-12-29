@@ -1,48 +1,34 @@
-import { Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Button, Grow } from "@mui/material";
-import type { TransitionProps } from "@mui/material/transitions";
-import { forwardRef } from "react";
-
-const Transition = forwardRef(function Transition(
-  props: TransitionProps & { children: React.ReactElement },
-  ref: React.Ref<unknown>
-) {
-  return <Grow ref={ref} timeout={220} {...props} />;
-});
+import { useId } from "react";
+import { Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Button } from "@mui/material";
+import BusyButton from "./BusyButton";
 
 interface ConfirmDialogProps {
   open: boolean;
+  /** Names the thing: Delete "Weekly groceries"? */
   title: string;
   message: string;
-  confirmLabel?: string;
-  confirmColor?: "error" | "primary" | "warning";
+  confirmLabel: string;
+  busyLabel?: string;
   loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export default function ConfirmDialog({
-  open,
-  title,
-  message,
-  confirmLabel = "Delete",
-  confirmColor = "error",
-  loading = false,
-  onConfirm,
-  onCancel,
-}: ConfirmDialogProps) {
+export default function ConfirmDialog({ open, title, message, confirmLabel, busyLabel = "Deleting…", loading = false, onConfirm, onCancel }: ConfirmDialogProps) {
+  const id = useId();
   return (
-    <Dialog open={open} onClose={onCancel} maxWidth="xs" fullWidth slots={{ transition: Transition }}>
-      <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
+    <Dialog open={open} onClose={loading ? undefined : onCancel} maxWidth="xs" fullWidth aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`} role="alertdialog">
+      <DialogTitle id={`${id}-t`} sx={{ overflowWrap: "anywhere" }}>{title}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{message}</DialogContentText>
+        <DialogContentText id={`${id}-d`}>{message}</DialogContentText>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <Button onClick={onCancel} color="inherit" disabled={loading}>
+      <DialogActions>
+        <Button onClick={onCancel} autoFocus>
           Cancel
         </Button>
-        <Button onClick={onConfirm} color={confirmColor} variant="contained" disabled={loading}>
-          {loading ? "Please wait…" : confirmLabel}
-        </Button>
+        <BusyButton color="error" busy={loading} busyLabel={busyLabel} onClick={onConfirm}>
+          {confirmLabel}
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

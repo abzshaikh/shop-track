@@ -1,29 +1,8 @@
-import { useState, type ReactNode } from "react";
-import {
-  Box,
-  Drawer,
-  AppBar,
-  Toolbar,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  IconButton,
-  Typography,
-  Avatar,
-  Menu,
-  MenuItem,
-  Divider,
-  useMediaQuery,
-  useTheme,
-  Tooltip,
-} from "@mui/material";
-import { alpha } from "@mui/material/styles";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import MenuIcon from "@mui/icons-material/Menu";
-import DashboardIcon from "@mui/icons-material/DashboardOutlined";
-import AddShoppingCartIcon from "@mui/icons-material/AddShoppingCartOutlined";
-import HistoryIcon from "@mui/icons-material/HistoryOutlined";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { Avatar, Box, Button, ButtonBase, Divider, Drawer, ListItemIcon, Menu, MenuItem, Tooltip, Typography, type SvgIconProps } from "@mui/material";
+import SpaceDashboardIcon from "@mui/icons-material/SpaceDashboardOutlined";
+import AddIcon from "@mui/icons-material/Add";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLongOutlined";
 import ChecklistIcon from "@mui/icons-material/ChecklistOutlined";
 import Inventory2Icon from "@mui/icons-material/Inventory2Outlined";
 import CategoryIcon from "@mui/icons-material/CategoryOutlined";
@@ -31,40 +10,181 @@ import BarChartIcon from "@mui/icons-material/BarChartOutlined";
 import SavingsIcon from "@mui/icons-material/SavingsOutlined";
 import PersonIcon from "@mui/icons-material/PersonOutline";
 import LogoutIcon from "@mui/icons-material/LogoutOutlined";
-import Brightness4Icon from "@mui/icons-material/Brightness4Outlined";
-import Brightness7Icon from "@mui/icons-material/Brightness7Outlined";
-import ShoppingBasketIcon from "@mui/icons-material/ShoppingBasket";
-import { useNavigate, useLocation, Link as RouterLink } from "react-router-dom";
+import DarkModeIcon from "@mui/icons-material/DarkModeOutlined";
+import LightModeIcon from "@mui/icons-material/LightModeOutlined";
+import MenuIcon from "@mui/icons-material/Menu";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
-import { useThemeMode } from "../../contexts/ThemeModeContext";
+import { OnCover, useThemeMode } from "../../contexts/ThemeModeContext";
+import { Brand, BrandMark } from "../common/Brand";
 import GlobalSearch from "../common/GlobalSearch";
+import IconAction from "../common/IconAction";
 
-const DRAWER_WIDTH = 256;
+interface NavItem {
+  label: string;
+  icon: ComponentType<SvgIconProps>;
+  path: string;
+}
 
-const NAV_ITEMS = [
-  { label: "Dashboard", icon: DashboardIcon, path: "/" },
-  { label: "New Shopping", icon: AddShoppingCartIcon, path: "/shopping/new" },
-  { label: "Shopping History", icon: HistoryIcon, path: "/history" },
-  { label: "Shopping Lists", icon: ChecklistIcon, path: "/lists" },
-  { label: "My Items", icon: Inventory2Icon, path: "/my-items" },
+const ADD_TRIP = "/shopping/new";
+const DASHBOARD: NavItem = { label: "Dashboard", icon: SpaceDashboardIcon, path: "/" };
+const HISTORY: NavItem = { label: "Shopping history", icon: ReceiptLongIcon, path: "/history" };
+const LISTS: NavItem = { label: "Shopping lists", icon: ChecklistIcon, path: "/lists" };
+const NAV: NavItem[] = [
+  DASHBOARD,
+  HISTORY,
+  LISTS,
+  { label: "My items", icon: Inventory2Icon, path: "/my-items" },
   { label: "Categories", icon: CategoryIcon, path: "/categories" },
   { label: "Reports", icon: BarChartIcon, path: "/reports" },
   { label: "Budget", icon: SavingsIcon, path: "/budget" },
 ];
 
+const RAIL = 72;
+const SIDEBAR = 248;
+const railOnly = { display: { xs: "none", sm: "flex", lg: "none" } };
+const fullOnly = { display: { xs: "none", lg: "flex" } };
+
+function useIsActive() {
+  const { pathname } = useLocation();
+  return (path: string) => (path === "/" ? pathname === "/" : pathname.startsWith(path));
+}
+
+function SideLink({ item, active }: { item: NavItem; active: boolean }) {
+  return (
+    <Tooltip title={item.label} placement="right" slotProps={{ popper: { sx: { display: { lg: "none" } } } }}>
+      <ButtonBase
+        component={RouterLink}
+        to={item.path}
+        aria-label={item.label}
+        aria-current={active ? "page" : undefined}
+        sx={(t) => ({
+          width: "100%",
+          minHeight: 44,
+          borderRadius: "8px",
+          justifyContent: { xs: "center", lg: "flex-start" },
+          gap: 1.5,
+          px: { xs: 0, lg: 1.5 },
+          color: active ? t.palette.cover.textStrong : t.palette.cover.text,
+          bgcolor: active ? t.palette.cover.active : "transparent",
+          "&:hover": { bgcolor: active ? t.palette.cover.active : t.palette.cover.hover, color: t.palette.cover.textStrong },
+          "&:focus-visible": { outline: "2px solid #fff", outlineOffset: -2 },
+        })}
+      >
+        <item.icon sx={{ fontSize: 20 }} />
+        <Typography component="span" sx={{ display: { xs: "none", lg: "inline" }, fontWeight: active ? 500 : 400 }}>
+          {item.label}
+        </Typography>
+      </ButtonBase>
+    </Tooltip>
+  );
+}
+
+function Sidebar() {
+  const isActive = useIsActive();
+  return (
+    <Box
+      component="nav"
+      aria-label="Main menu"
+      className="no-print"
+      sx={{
+        display: { xs: "none", sm: "flex" },
+        flexDirection: "column",
+        position: "sticky",
+        top: 0,
+        zIndex: 2,
+        height: "100vh",
+        width: { sm: RAIL, lg: SIDEBAR },
+        flexShrink: 0,
+        boxSizing: "border-box",
+        px: { sm: 1.5, lg: 2 },
+        py: 2,
+        overflowY: "auto",
+        bgcolor: (t) => t.palette.cover.bg,
+      }}
+    >
+      <Box sx={{ ...fullOnly, px: 1, py: 0.75, mb: 3 }}>
+        <Brand color="#fff" />
+      </Box>
+      <Box sx={{ ...railOnly, justifyContent: "center", py: 0.75, mb: 3 }}>
+        <BrandMark />
+      </Box>
+      <Button component={RouterLink} to={ADD_TRIP} variant="contained" startIcon={<AddIcon />} sx={{ ...fullOnly, mb: 2 }}>
+        Add trip
+      </Button>
+      <Tooltip title="Add trip" placement="right">
+        <ButtonBase component={RouterLink} to={ADD_TRIP} aria-label="Add trip" sx={{ ...railOnly, bgcolor: "primary.main", color: "primary.contrastText", "&:hover": { bgcolor: "primary.dark" }, height: 44, borderRadius: "8px", mb: 2, flexShrink: 0 }}>
+          <AddIcon sx={{ fontSize: 20 }} />
+        </ButtonBase>
+      </Tooltip>
+      <Box sx={{ display: "grid", gap: 0.5 }}>
+        {NAV.map((item) => (
+          <SideLink key={item.path} item={item} active={isActive(item.path)} />
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+function BottomBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean }) {
+  const isActive = useIsActive();
+  const tab = (active: boolean) => ({
+    flex: 1,
+    minWidth: 0,
+    minHeight: 60,
+    flexDirection: "column",
+    gap: 0.25,
+    fontFamily: "inherit",
+    color: active ? "primary.main" : "text.secondary",
+    fontWeight: active ? 500 : 400,
+    "&:focus-visible": { outlineOffset: -2 },
+  });
+  const text = (label: string) => (
+    <Box component="span" sx={{ fontSize: "0.75rem", lineHeight: 1.3 }}>
+      {label}
+    </Box>
+  );
+  return (
+    <Box
+      component="nav"
+      aria-label="Main menu"
+      className="no-print"
+      sx={{ display: { xs: "flex", sm: "none" }, position: "fixed", insetInline: 0, bottom: 0, zIndex: "appBar", bgcolor: "background.paper", borderTop: 1, borderColor: "divider", pb: "env(safe-area-inset-bottom)" }}
+    >
+      {[{ ...DASHBOARD, label: "Home" }, { ...HISTORY, label: "History" }].map((i) => (
+        <ButtonBase key={i.path} component={RouterLink} to={i.path} aria-current={isActive(i.path) ? "page" : undefined} sx={tab(isActive(i.path))}>
+          <i.icon sx={{ fontSize: 22 }} />
+          {text(i.label)}
+        </ButtonBase>
+      ))}
+      <ButtonBase component={RouterLink} to={ADD_TRIP} aria-current={isActive(ADD_TRIP) ? "page" : undefined} sx={{ ...tab(true), color: "text.primary" }}>
+        <Box component="span" sx={{ display: "grid", placeItems: "center", width: 44, height: 28, borderRadius: "8px", bgcolor: "primary.main", color: "primary.contrastText" }}>
+          <AddIcon sx={{ fontSize: 22 }} />
+        </Box>
+        {text("Add trip")}
+      </ButtonBase>
+      <ButtonBase component={RouterLink} to={LISTS.path} aria-current={isActive(LISTS.path) ? "page" : undefined} sx={tab(isActive(LISTS.path))}>
+        <LISTS.icon sx={{ fontSize: 22 }} />
+        {text("Lists")}
+      </ButtonBase>
+      <ButtonBase onClick={onMenu} aria-haspopup="dialog" aria-expanded={menuOpen} sx={tab(false)}>
+        <MenuIcon sx={{ fontSize: 22 }} />
+        {text("Menu")}
+      </ButtonBase>
+    </Box>
+  );
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const theme = useTheme();
-  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const navigate = useNavigate();
-  const location = useLocation();
+  const isActive = useIsActive();
   const { profile, logout } = useAuth();
   const { mode, toggleMode } = useThemeMode();
-  const reduceMotion = useReducedMotion();
 
-  const initials =
-    ((profile?.firstName?.[0] || "") + (profile?.lastName?.[0] || "")).toUpperCase() || "U";
+  const fullName = `${profile?.firstName ?? ""} ${profile?.lastName ?? ""}`.trim();
+  const initials = ((profile?.firstName?.[0] || "") + (profile?.lastName?.[0] || "")).toUpperCase() || "U";
 
   const handleLogout = async () => {
     setAnchorEl(null);
@@ -72,220 +192,116 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     navigate("/login");
   };
 
-  const drawerContent = (
-    <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <Toolbar sx={{ gap: 1.25, py: 2.5 }}>
-        <Box
-          sx={{
-            width: 34,
-            height: 34,
-            borderRadius: "10px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: (t) => `linear-gradient(135deg, ${t.palette.primary.main}, ${t.palette.primary.dark})`,
-            color: (t) => t.palette.primary.contrastText,
-            boxShadow: (t) => `0 6px 16px ${alpha(t.palette.primary.main, 0.35)}`,
-          }}
-        >
-          <ShoppingBasketIcon fontSize="small" />
-        </Box>
-        <Typography variant="h6" noWrap fontWeight={800} sx={{ letterSpacing: "-0.01em" }}>
-          ShopTrack
-        </Typography>
-      </Toolbar>
-      <List sx={{ px: 1.5, flexGrow: 1, position: "relative" }}>
-        {NAV_ITEMS.map((item) => {
-          const selected = item.path === "/" ? location.pathname === "/" : location.pathname.startsWith(item.path);
-          return (
-            <ListItemButton
-              key={item.path}
-              component={RouterLink}
-              to={item.path}
-              selected={selected}
-              onClick={() => setMobileOpen(false)}
-              sx={{
-                mb: 0.5,
-                position: "relative",
-                overflow: "hidden",
-                color: selected ? "primary.main" : "text.secondary",
-                "&:hover": { backgroundColor: "transparent" },
-                "&.Mui-selected": { backgroundColor: "transparent" },
-                "&.Mui-selected:hover": { backgroundColor: "transparent" },
-              }}
-            >
-              {selected && !reduceMotion && (
-                <Box
-                  component={motion.div}
-                  layoutId="nav-active-pill"
-                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  sx={{
-                    position: "absolute",
-                    inset: 0,
-                    borderRadius: 10,
-                    background: (t) =>
-                      `linear-gradient(135deg, ${alpha(t.palette.primary.main, t.palette.mode === "light" ? 0.14 : 0.24)}, ${alpha(
-                        t.palette.primary.main,
-                        t.palette.mode === "light" ? 0.05 : 0.12
-                      )})`,
-                  }}
-                />
-              )}
-              {selected && reduceMotion && (
-                <Box
-                  sx={{
-                    position: "absolute",
-                    inset: 0,
-                    borderRadius: 10,
-                    background: (t) => alpha(t.palette.primary.main, t.palette.mode === "light" ? 0.12 : 0.22),
-                  }}
-                />
-              )}
-              <ListItemIcon sx={{ minWidth: 40, color: "inherit", position: "relative" }}>
-                <item.icon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary={item.label}
-                primaryTypographyProps={{ fontWeight: selected ? 700 : 500, fontSize: "0.9rem" }}
-                sx={{ position: "relative" }}
-              />
-            </ListItemButton>
-          );
-        })}
-      </List>
-      <Divider sx={{ mx: 1.5 }} />
-      <List sx={{ px: 1.5, py: 1.5 }}>
-        <ListItemButton component={RouterLink} to="/profile" sx={{ borderRadius: 2 }}>
-          <ListItemIcon sx={{ minWidth: 40 }}>
-            <PersonIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText primary="Profile" primaryTypographyProps={{ fontWeight: 500, fontSize: "0.9rem" }} />
-        </ListItemButton>
-      </List>
-    </Box>
-  );
-
   return (
     <Box sx={{ display: "flex", minHeight: "100vh" }}>
-      <AppBar
-        position="fixed"
-        color="inherit"
-        elevation={0}
-        sx={{
-          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          ml: { md: `${DRAWER_WIDTH}px` },
-          borderBottom: 1,
-          borderColor: "divider",
-          bgcolor: (t) => alpha(t.palette.background.paper, 0.85),
-          backdropFilter: "blur(10px)",
-        }}
-      >
-        <Toolbar sx={{ gap: 1.5 }}>
-          {!isDesktop && (
-            <IconButton edge="start" onClick={() => setMobileOpen(true)}>
-              <MenuIcon />
-            </IconButton>
-          )}
-          <Box sx={{ flexGrow: 1, maxWidth: 480 }}>
-            <GlobalSearch />
-          </Box>
-          <Box sx={{ flexGrow: 1 }} />
-          <Tooltip title={mode === "light" ? "Switch to dark mode" : "Switch to light mode"}>
-            <IconButton onClick={toggleMode} sx={{ overflow: "hidden" }}>
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={mode}
-                  initial={reduceMotion ? undefined : { rotate: -90, opacity: 0 }}
-                  animate={{ rotate: 0, opacity: 1 }}
-                  exit={reduceMotion ? undefined : { rotate: 90, opacity: 0 }}
-                  transition={{ duration: 0.22 }}
-                  style={{ display: "flex" }}
-                >
-                  {mode === "light" ? <Brightness4Icon fontSize="small" /> : <Brightness7Icon fontSize="small" />}
-                </motion.span>
-              </AnimatePresence>
-            </IconButton>
-          </Tooltip>
-          <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} sx={{ p: 0.5 }}>
-            <Avatar
-              sx={{
-                width: 36,
-                height: 36,
-                fontSize: 14,
-                fontWeight: 700,
-                background: (t) => `linear-gradient(135deg, ${t.palette.primary.main}, ${t.palette.primary.dark})`,
-              }}
-            >
-              {initials}
-            </Avatar>
-          </IconButton>
-          <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
-            <Box sx={{ px: 2, py: 1 }}>
-              <Typography variant="subtitle2" fontWeight={700}>
-                {profile?.firstName} {profile?.lastName}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {profile?.email}
-              </Typography>
-            </Box>
-            <Divider />
-            <MenuItem
-              onClick={() => {
-                setAnchorEl(null);
-                navigate("/profile");
-              }}
-            >
-              <ListItemIcon>
-                <PersonIcon fontSize="small" />
-              </ListItemIcon>
-              Profile & Settings
-            </MenuItem>
-            <MenuItem onClick={handleLogout}>
-              <ListItemIcon>
-                <LogoutIcon fontSize="small" />
-              </ListItemIcon>
-              Logout
-            </MenuItem>
-          </Menu>
-        </Toolbar>
-      </AppBar>
-
-      <Box component="nav" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
-        <Drawer
-          variant={isDesktop ? "permanent" : "temporary"}
-          open={isDesktop ? true : mobileOpen}
-          onClose={() => setMobileOpen(false)}
-          ModalProps={{ keepMounted: true }}
-          sx={{
-            "& .MuiDrawer-paper": {
-              width: DRAWER_WIDTH,
-              boxSizing: "border-box",
-              borderRight: 1,
-              borderColor: "divider",
-            },
-          }}
+      <OnCover>
+        <Button
+          className="no-print"
+          href="#main"
+          variant="contained"
+          onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}
+          sx={{ position: "fixed", top: 8, left: 8, zIndex: "tooltip", transform: "translateY(-200%)", "&:focus-visible": { transform: "none" } }}
         >
-          {drawerContent}
-        </Drawer>
+          Skip to main content
+        </Button>
+        <Sidebar />
+      </OnCover>
+
+      <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <OnCover>
+          <Box
+            component="header"
+            className="no-print"
+            sx={{ position: "sticky", top: 0, zIndex: "appBar", bgcolor: "background.default", color: "text.primary" }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 1280, mx: "auto", boxSizing: "border-box", px: { xs: 2, sm: 3, lg: 5 }, py: 1 }}>
+              <Box sx={{ display: { xs: "block", sm: "none" }, mr: 0.5 }}>
+                <BrandMark />
+              </Box>
+              <Box sx={{ flex: 1, maxWidth: 520, minWidth: 0 }}>
+                <GlobalSearch />
+              </Box>
+              <Box sx={{ flex: { xs: 0, sm: 1 } }} />
+              <IconAction label={mode === "light" ? "Use dark theme" : "Use light theme"} icon={mode === "light" ? DarkModeIcon : LightModeIcon} onClick={toggleMode} />
+              <Tooltip title="Open account menu">
+                <ButtonBase
+                  aria-label={`Open account menu for ${fullName || "your account"}`}
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(anchorEl)}
+                  onClick={(e) => setAnchorEl(e.currentTarget)}
+                  sx={{ width: 44, height: 44, borderRadius: "8px" }}
+                >
+                  <Avatar src={profile?.avatarUrl || undefined} sx={{ width: 36, height: 36, fontSize: "0.875rem", fontWeight: 500, bgcolor: "primary.main", color: "primary.contrastText" }}>
+                    {initials}
+                  </Avatar>
+                </ButtonBase>
+              </Tooltip>
+              <Menu
+                anchorEl={anchorEl}
+                open={Boolean(anchorEl)}
+                onClose={() => setAnchorEl(null)}
+                anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+                transformOrigin={{ vertical: "top", horizontal: "right" }}
+              >
+                <Box component="li" role="presentation" sx={{ px: 2, pt: 1, pb: 1.5 }}>
+                  <Typography sx={{ fontWeight: 500 }}>{fullName}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {profile?.email}
+                  </Typography>
+                </Box>
+                <Divider component="li" sx={{ mb: 1 }} />
+                <MenuItem onClick={() => { setAnchorEl(null); navigate("/profile"); }}>
+                  <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
+                  Edit profile
+                </MenuItem>
+                <MenuItem onClick={handleLogout}>
+                  <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
+                  Log out
+                </MenuItem>
+              </Menu>
+            </Box>
+          </Box>
+        </OnCover>
+
+        <Box
+          component="main"
+          id="main"
+          tabIndex={-1}
+          sx={{ position: "relative", zIndex: 0, flex: 1, width: "100%", maxWidth: 1280, mx: "auto", boxSizing: "border-box", px: { xs: 2, sm: 3, lg: 5 }, pb: { xs: 14, sm: 8 }, outline: "none !important", "@media print": { p: 0 } }}
+        >
+          {children}
+        </Box>
       </Box>
 
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          // `pt` must repeat its clearance at every breakpoint the `p`
-          // shorthand below also sets — otherwise, at a breakpoint where
-          // only `p` has an entry (e.g. lg), that shorthand's implied
-          // padding-top silently overrides the header-clearance value from
-          // a smaller breakpoint, and page content slides under the fixed
-          // AppBar. Keeping both in lockstep is what avoids that.
-          p: { xs: 2, sm: 3, lg: 4 },
-          pt: { xs: 9, sm: 10, lg: 10 },
-        }}
+      <BottomBar onMenu={() => setMenuOpen(true)} menuOpen={menuOpen} />
+      <Drawer
+        anchor="bottom"
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        sx={{ display: { sm: "none" } }}
+        slotProps={{ paper: { role: "dialog", "aria-modal": true, "aria-label": "Main menu", sx: { borderRadius: "12px 12px 0 0", bgcolor: (t) => t.palette.overlay, p: 2, pb: 3 } } }}
       >
-        <Box sx={{ maxWidth: 1240, mx: "auto" }}>{children}</Box>
-      </Box>
+        <Box component="nav" aria-label="All pages" sx={{ display: "grid", gap: 0.5 }}>
+          {[...NAV, { label: "Profile", icon: PersonIcon, path: "/profile" }].map((item) => {
+            const active = isActive(item.path);
+            return (
+              <ButtonBase
+                key={item.path}
+                component={RouterLink}
+                to={item.path}
+                onClick={() => setMenuOpen(false)}
+                aria-current={active ? "page" : undefined}
+                sx={{ minHeight: 48, px: 2, gap: 2, justifyContent: "flex-start", borderRadius: "8px", bgcolor: active ? "action.selected" : "transparent", color: active ? "primary.main" : "text.primary" }}
+              >
+                <item.icon sx={{ fontSize: 22 }} />
+                <Typography component="span" sx={{ fontWeight: active ? 500 : 400 }}>
+                  {item.label}
+                </Typography>
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </Drawer>
     </Box>
   );
 }

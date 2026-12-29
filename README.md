@@ -2,7 +2,7 @@
 
 A complete shopping trip / expense tracking application: create shopping trips, add items, get automatic bill calculations (discounts, tax, other charges), keep a full history, track prices over time, set budgets, and see spending analytics.
 
-Built with React 19 + TypeScript + Vite, Firebase (Authentication + Firestore), MUI v7, React Hook Form + Zod, and Recharts.
+Built with React 19 + TypeScript + Vite, Firebase (Authentication + Firestore), MUI v7, and React Hook Form + Zod. The typeface (Anek Latin) is bundled with the app.
 
 ## 1. One-time Firebase setup
 

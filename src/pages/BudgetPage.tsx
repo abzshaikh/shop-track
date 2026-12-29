@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Box, Button, Card, CardContent, Grid, MenuItem, TextField, Typography } from "@mui/material";
-import Stack from "../components/common/Stack";
-import { motion } from "framer-motion";
-import { format, parseISO } from "date-fns";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Alert, Box, Button, Card, InputAdornment, MenuItem, Skeleton, TextField, Typography } from "@mui/material";
+import { differenceInCalendarDays, endOfMonth, parseISO } from "date-fns";
 import { useAuth } from "../contexts/AuthContext";
 import { useShoppingData } from "../contexts/DataContext";
 import { useToast } from "../contexts/ToastContext";
+import { WIDE } from "../contexts/ThemeModeContext";
 import * as budgetService from "../services/budgetService";
+import { sumTrips } from "../lib/bill";
 import { formatCurrency } from "../lib/currency";
 import { getFriendlyErrorMessage } from "../lib/errors";
-import type { Budget } from "../types";
-import { PageHeader, Reveal } from "../components/common/Motion";
+import { CURRENCIES, type Budget } from "../types";
+import BusyButton from "../components/common/BusyButton";
+import PageHeader from "../components/common/PageHeader";
+import { BudgetMeter } from "../components/common/Charts";
+import { ReceiptLine, ReceiptRule } from "../components/common/Receipt";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -20,23 +23,31 @@ const MONTH_NAMES = [
 export default function BudgetPage() {
   const { user, profile } = useAuth();
   const { trips, currentBudget, refreshBudget } = useShoppingData();
-  const { showToast } = useToast();
+  const { showToast, showError } = useToast();
   const currency = profile?.currency || "INR";
+  const symbol = CURRENCIES.find((c) => c.code === currency)?.symbol ?? currency;
+  const fmt = (v: number) => formatCurrency(v, currency);
 
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [amountInput, setAmountInput] = useState("");
+  const [amountError, setAmountError] = useState(false);
   const [budget, setBudget] = useState<Budget | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loadingBudget, setLoadingBudget] = useState(false);
+  const [loadingBudget, setLoadingBudget] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
 
   useEffect(() => {
+    setAmountError(false);
+    setLoadError(null);
     if (isCurrentMonth && currentBudget) {
       setBudget(currentBudget);
       setAmountInput(String(currentBudget.amount));
+      setLoadingBudget(false);
       return;
     }
     if (!user) return;
@@ -49,160 +60,145 @@ export default function BudgetPage() {
         setBudget(b);
         setAmountInput(b ? String(b.amount) : "");
       })
+      .catch((e) => {
+        if (cancelled) return;
+        setBudget(null);
+        setLoadError(getFriendlyErrorMessage(e, "We couldn't load this month's budget. Check your connection and try again."));
+      })
       .finally(() => !cancelled && setLoadingBudget(false));
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, year, month, currentBudget, isCurrentMonth]);
+  }, [user, year, month, currentBudget, isCurrentMonth, attempt]);
 
-  const spent = useMemo(() => {
-    return trips
-      .filter((t) => {
-        const d = parseISO(t.shoppingDate);
-        return d.getFullYear() === year && d.getMonth() + 1 === month;
-      })
-      .reduce((s, t) => s + t.grandTotal, 0);
-  }, [trips, year, month]);
+  const spent = useMemo(
+    () =>
+      sumTrips(
+        trips.filter((t) => {
+          const d = parseISO(t.shoppingDate);
+          return d.getFullYear() === year && d.getMonth() + 1 === month;
+        })
+      ),
+    [trips, year, month]
+  );
 
-  const pct = budget?.amount ? Math.min(150, (spent / budget.amount) * 100) : 0;
+  const amountInvalid = () => amountInput.trim() === "" || !(Number(amountInput) >= 0);
 
-  const handleSave = async () => {
-    if (!user) return;
-    const amount = Number(amountInput);
-    if (!(amount >= 0)) {
-      showToast("Enter a valid budget amount", "error");
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (amountInvalid()) {
+      setAmountError(true);
       return;
     }
+    if (!user || saving) return;
     setSaving(true);
     try {
-      await budgetService.setBudget(user.uid, year, month, amount);
+      await budgetService.setBudget(user.uid, year, month, Number(amountInput));
       if (isCurrentMonth) await refreshBudget();
-      const updated = await budgetService.getBudget(user.uid, year, month);
-      setBudget(updated);
+      setBudget(await budgetService.getBudget(user.uid, year, month));
       showToast("Budget saved");
-    } catch (e) {
-      showToast(getFriendlyErrorMessage(e, "Unable to save budget."), "error");
+    } catch (err) {
+      showError(err, "We couldn't save this budget. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   };
 
   const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 3 + i);
+  const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
+  const amount = budget?.amount ?? 0;
+  const left = amount - spent;
+  const pct = amount > 0 ? (spent / amount) * 100 : 0;
+  const daysLeft = differenceInCalendarDays(endOfMonth(now), now) + 1;
 
   return (
-    <Box sx={{ maxWidth: 640, mx: "auto" }}>
-      <PageHeader title="Budget" subtitle="Set a monthly shopping budget and track how much of it you've used." />
+    <>
+      <PageHeader title="Budget" description="Set how much you want to spend on shopping each month." />
 
-      <Reveal delay={0.05}>
-      <Card variant="outlined" sx={{ mb: 3 }}>
-        <CardContent>
-          <Grid container spacing={2} alignItems="flex-end">
-            <Grid size={{ xs: 6, sm: 4 }}>
-              <TextField label="Month" select fullWidth value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-                {MONTH_NAMES.map((m, i) => (
-                  <MenuItem key={m} value={i + 1}>
-                    {m}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 4 }}>
-              <TextField label="Year" select fullWidth value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                {years.map((y) => (
-                  <MenuItem key={y} value={y}>
-                    {y}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <TextField
-                label="Monthly budget"
-                type="number"
-                fullWidth
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                disabled={loadingBudget}
-              />
-            </Grid>
-            <Grid size={12}>
-              <Button variant="contained" onClick={handleSave} disabled={saving}>
-                {saving ? "Saving…" : "Save Budget"}
-              </Button>
-            </Grid>
-          </Grid>
-        </CardContent>
-      </Card>
-      </Reveal>
-
-      {budget && budget.amount > 0 && (
-        <Reveal delay={0.1}>
-        <Card variant="outlined">
-          <CardContent>
-            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-              {MONTH_NAMES[month - 1]} {year}
-            </Typography>
-            <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-              <Typography color="text.secondary">Budget</Typography>
-              <Typography fontWeight={600}>{formatCurrency(budget.amount, currency)}</Typography>
-            </Stack>
-            <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
-              <Typography color="text.secondary">Spent</Typography>
-              <Typography fontWeight={600}>{formatCurrency(spent, currency)}</Typography>
-            </Stack>
-            <Stack direction="row" justifyContent="space-between" sx={{ mb: 1.5 }}>
-              <Typography color="text.secondary">Remaining</Typography>
-              <Typography fontWeight={600} color={budget.amount - spent < 0 ? "error.main" : "success.main"}>
-                {formatCurrency(budget.amount - spent, currency)}
-              </Typography>
-            </Stack>
-            <Box sx={{ width: "100%", height: 10, borderRadius: 99, bgcolor: "action.hover", overflow: "hidden" }}>
-              <Box
-                component={motion.div}
-                initial={{ width: 0 }}
-                animate={{ width: `${Math.min(100, pct)}%` }}
-                transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                sx={{
-                  height: "100%",
-                  borderRadius: 99,
-                  bgcolor: pct >= 100 ? "error.main" : pct >= 85 ? "warning.main" : "success.main",
-                }}
-              />
-            </Box>
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
-              {Math.min(999, pct).toFixed(0)}% used
-            </Typography>
-
-            {spent > budget.amount ? (
-              <Alert severity="error" sx={{ mt: 2 }}>
-                You have exceeded your monthly shopping budget by {formatCurrency(spent - budget.amount, currency)}.
-              </Alert>
-            ) : pct >= 85 ? (
-              <Alert severity="warning" sx={{ mt: 2 }}>
-                You have used {pct.toFixed(0)}% of your monthly shopping budget.
-              </Alert>
-            ) : (
-              <Alert severity="success" sx={{ mt: 2 }}>
-                You're on track — {formatCurrency(budget.amount - spent, currency)} remaining this month.
-              </Alert>
-            )}
-          </CardContent>
+      <Box sx={{ display: "grid", gap: 3, alignItems: "start", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 5fr) minmax(0, 7fr)" } }}>
+        <Card component="form" noValidate onSubmit={handleSave} sx={{ p: { xs: 2, sm: 3 } }}>
+          <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "3fr 2fr" }}>
+            <TextField label="Month" select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+              {MONTH_NAMES.map((m, i) => (
+                <MenuItem key={m} value={i + 1}>
+                  {m}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField label="Year" select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+              {years.map((y) => (
+                <MenuItem key={y} value={y}>
+                  {y}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Monthly budget"
+              type="number"
+              required
+              value={amountInput}
+              onChange={(e) => { setAmountInput(e.target.value); setAmountError(false); }}
+              onFocus={() => setAmountError(false)}
+              onBlur={() => setAmountError(amountInput !== "" && amountInvalid())}
+              error={amountError}
+              helperText={amountError ? "Enter an amount of 0 or more." : undefined}
+              placeholder="e.g. 8000"
+              slotProps={{ htmlInput: { min: 0, step: "any", inputMode: "decimal" }, input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> } }}
+              sx={{ gridColumn: "1 / -1" }}
+            />
+          </Box>
+          <BusyButton type="submit" busy={saving} busyLabel="Saving…" sx={{ mt: 3 }}>
+            Save budget
+          </BusyButton>
         </Card>
-        </Reveal>
-      )}
 
-      {budget && budget.amount === 0 && (
-        <Alert severity="info">Set a budget amount above to start tracking against it for {MONTH_NAMES[month - 1]} {year}.</Alert>
-      )}
-
-      {!budget && !loadingBudget && (
-        <Alert severity="info">No budget set for {MONTH_NAMES[month - 1]} {year} yet.</Alert>
-      )}
-
-      <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: "block" }}>
-        Formatted as {format(new Date(year, month - 1, 1), "MMMM yyyy")}
-      </Typography>
-    </Box>
+        <Card component="section" aria-label={`${monthLabel} budget`} sx={{ p: { xs: 2, sm: 3 } }}>
+          <Typography variant="h2">{monthLabel}</Typography>
+          {loadingBudget ? (
+            <Box role="status" aria-label="Loading budget" className="loader-delay" sx={{ mt: 2 }}>
+              <Skeleton variant="rounded" height={44} width="60%" />
+              <Skeleton variant="rounded" height={12} sx={{ my: 2 }} />
+              <Skeleton variant="rounded" height={72} />
+            </Box>
+          ) : loadError ? (
+            <Alert severity="error" sx={{ mt: 2 }} action={<Button size="small" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+              {loadError}
+            </Alert>
+          ) : amount > 0 ? (
+            <>
+              <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1, mt: 2, mb: 2 }}>
+                <Typography component="span" sx={{ fontSize: { xs: "2rem", sm: "2.5rem" }, fontWeight: 600, lineHeight: 1.1, ...WIDE }}>
+                  {fmt(Math.abs(left))}
+                </Typography>
+                <Typography component="span" color="text.secondary">
+                  {left >= 0 ? "left to spend" : "over budget"}
+                </Typography>
+              </Box>
+              <BudgetMeter spent={spent} budget={amount} />
+              <Box sx={{ mt: 3 }}>
+                <ReceiptLine label="Budget" amount={fmt(amount)} />
+                <ReceiptLine label="Spent" amount={fmt(spent)} />
+                <ReceiptLine label="Used" amount={`${Math.round(pct)}%`} />
+              </Box>
+              <ReceiptRule />
+              <Typography color="text.secondary">
+                {left < 0
+                  ? "Raise the budget if this is the new normal, or check your reports to see what pushed it up."
+                  : isCurrentMonth
+                    ? pct >= 85
+                      ? `That's close to the limit. About ${fmt(left / daysLeft)} a day will get you to the end of the month.`
+                      : `About ${fmt(left / daysLeft)} a day keeps you on budget to the end of the month.`
+                    : "This month finished inside its budget."}
+              </Typography>
+            </>
+          ) : (
+            <Typography color="text.secondary" sx={{ mt: 1, maxWidth: "50ch" }}>
+              No budget set. {spent > 0 ? `You spent ${fmt(spent)} this month, which is a good place to start.` : "Enter an amount and this will show what's left as you shop."}
+            </Typography>
+          )}
+        </Card>
+      </Box>
+    </>
   );
 }

@@ -1,62 +1,69 @@
-import { Box, CircularProgress, Skeleton, Typography } from "@mui/material";
-import Stack from "./Stack";
-import { motion, useReducedMotion } from "framer-motion";
+import { Box, Card, LinearProgress, Skeleton } from "@mui/material";
+import { OnCover } from "../../contexts/ThemeModeContext";
+import { BrandMark } from "./Brand";
+import { coverBand } from "./PageHeader";
 
-export function FullPageLoader({ label = "Loading…" }: { label?: string }) {
-  const reduceMotion = useReducedMotion();
+/** App start-up only, before we know who is signed in. */
+export function StartUp() {
   return (
-    <Box
-      component={motion.div}
-      initial={reduceMotion ? undefined : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.3 }}
-      sx={{
-        minHeight: "60vh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 2,
-      }}
-    >
-      <CircularProgress size={32} thickness={4} />
-      <Typography color="text.secondary" variant="body2">
-        {label}
-      </Typography>
+    <Box role="status" aria-label="Opening ShopTrack" className="loader-delay" sx={{ minHeight: "100vh", display: "grid", placeContent: "center", justifyItems: "center", gap: 2 }}>
+      <BrandMark size={48} />
+      <LinearProgress sx={{ width: 96 }} />
     </Box>
   );
 }
 
-export function CardListSkeleton({ count = 3 }: { count?: number }) {
+function HeaderSkeleton() {
   return (
-    <Stack spacing={2}>
-      {Array.from({ length: count }).map((_, i) => (
-        <Skeleton key={i} variant="rounded" height={72} sx={{ borderRadius: 3 }} />
-      ))}
-    </Stack>
+    <OnCover>
+      <Box
+        sx={{ ...coverBand(), pt: { xs: 2, sm: 4 }, pb: { xs: 3, sm: 4 } }}
+      >
+        <Skeleton variant="rounded" height={36} sx={{ width: "min(280px, 70%)" }} />
+        <Skeleton variant="rounded" height={20} sx={{ width: "min(420px, 90%)", mt: 1.5 }} />
+      </Box>
+    </OnCover>
   );
 }
 
-export function StatCardsSkeleton({ count = 6 }: { count?: number }) {
+/** Rows inside a list frame, matching the real row height. */
+export function RowsSkeleton({ rows = 6 }: { rows?: number }) {
   return (
-    <Stack direction="row" flexWrap="wrap" gap={2}>
-      {Array.from({ length: count }).map((_, i) => (
-        <Skeleton key={i} variant="rounded" width={220} height={110} sx={{ borderRadius: 4, flex: { xs: "1 1 100%", sm: "1 1 220px" } }} />
+    <Box role="status" aria-label="Loading" className="loader-delay">
+      {Array.from({ length: rows }, (_, i) => (
+        <Box key={i} sx={{ display: "flex", gap: 3, alignItems: "center", px: 2, height: 56, borderTop: i ? 1 : 0, borderColor: "divider" }}>
+          <Skeleton variant="rounded" height={16} sx={{ flex: 2 }} />
+          <Skeleton variant="rounded" height={16} sx={{ flex: 3, display: { xs: "none", sm: "block" } }} />
+          <Skeleton variant="rounded" height={16} sx={{ flex: 1 }} />
+        </Box>
       ))}
-    </Stack>
+    </Box>
   );
 }
 
-export function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) {
+/** Shown while a page's code or its record is loading. */
+export function PageSkeleton() {
   return (
-    <Stack spacing={1}>
-      {Array.from({ length: rows }).map((_, r) => (
-        <Stack key={r} direction="row" spacing={2}>
-          {Array.from({ length: cols }).map((_, c) => (
-            <Skeleton key={c} variant="rounded" height={36} sx={{ borderRadius: 2, flex: 1 }} />
-          ))}
-        </Stack>
-      ))}
-    </Stack>
+    <Box role="status" aria-label="Loading page">
+      <HeaderSkeleton />
+      <Card>
+        <RowsSkeleton />
+      </Card>
+    </Box>
+  );
+}
+
+export function DashboardSkeleton() {
+  return (
+    <Box role="status" aria-label="Loading dashboard">
+      <HeaderSkeleton />
+      <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "minmax(0, 5fr) minmax(0, 7fr)" } }}>
+        <Card sx={{ height: 440 }} />
+        <Box sx={{ display: "grid", gap: 3, alignContent: "start" }}>
+          <Card sx={{ height: 280 }} />
+          <Card sx={{ height: 136 }} />
+        </Box>
+      </Box>
+    </Box>
   );
 }

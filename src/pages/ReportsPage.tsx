@@ -1,239 +1,154 @@
 import { useMemo, useState } from "react";
-import { Box, Card, CardContent, Grid, MenuItem, TextField, Typography, useMediaQuery, useTheme } from "@mui/material";
-import Stack from "../components/common/Stack";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
-import { format, parseISO } from "date-fns";
+import { Box, Button, Card, MenuItem, TextField, Typography } from "@mui/material";
+import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
+import { addMonths, format, isSameMonth, parseISO, startOfMonth } from "date-fns";
+import { Link as RouterLink } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useShoppingData } from "../contexts/DataContext";
-import { formatCurrency } from "../lib/currency";
-import { resolveDateRange, isWithinRange } from "../lib/dateRanges";
-import type { DateRangePreset } from "../types";
-import StatCard from "../components/common/StatCard";
-import EqualizerOutlinedIcon from "@mui/icons-material/EqualizerOutlined";
-import TrendingUpOutlinedIcon from "@mui/icons-material/TrendingUpOutlined";
-import TrendingDownOutlinedIcon from "@mui/icons-material/TrendingDownOutlined";
-import ShoppingCartOutlinedIcon from "@mui/icons-material/ShoppingCartOutlined";
-import { CardListSkeleton } from "../components/common/LoadingState";
-import { PageHeader, Reveal, StaggerGroup, StaggerItem } from "../components/common/Motion";
+import { useToast } from "../contexts/ToastContext";
+import { categoryTotals, groupAmounts, sumTrips } from "../lib/bill";
+import { formatCurrency, formatNumber } from "../lib/currency";
+import { DATE_RANGE_OPTIONS, isWithinRange, resolveDateRange } from "../lib/dateRanges";
+import type { DateRangePreset, ShoppingTrip } from "../types";
+import EmptyState from "../components/common/EmptyState";
+import PageHeader from "../components/common/PageHeader";
+import StatStrip from "../components/common/StatStrip";
+import { ColumnChart, RankBars, type Column } from "../components/common/Charts";
+import { DashboardSkeleton } from "../components/common/LoadingState";
 
-const PIE_COLORS = ["#0E7B5B", "#E08A2C", "#4C7CF3", "#E85D75", "#8E5CD9", "#25A9A0", "#F08A5D", "#6C7A89", "#B76CE0", "#57BFA2"];
+/** One column per month from the first trip to the last, so quiet months show as gaps. At most 24. */
+function monthlyColumns(trips: ShoppingTrip[]): Column[] {
+  if (trips.length === 0) return [];
+  const totals = new Map<string, number>();
+  for (const t of trips) totals.set(t.shoppingDate.slice(0, 7), (totals.get(t.shoppingDate.slice(0, 7)) || 0) + t.grandTotal);
+  const keys = [...totals.keys()].sort();
+  const last = startOfMonth(parseISO(`${keys[keys.length - 1]}-01`));
+  const months: Date[] = [];
+  for (let d = parseISO(`${keys[0]}-01`); d <= last; d = addMonths(d, 1)) months.push(d);
+  const shown = months.slice(-24);
+  const manyYears = shown.length > 12 || shown[0].getFullYear() !== last.getFullYear();
+  return shown.map((d) => ({
+    label: manyYears && shown.length > 12 ? format(d, "MMMMM") : format(d, "MMM"),
+    name: format(d, "MMMM yyyy"),
+    amount: totals.get(format(d, "yyyy-MM")) || 0,
+    current: isSameMonth(d, new Date()),
+  }));
+}
 
 export default function ReportsPage() {
   const { profile } = useAuth();
   const { trips, loading } = useShoppingData();
+  const { showError } = useToast();
   const currency = profile?.currency || "INR";
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const fmt = (v: number) => formatCurrency(v, currency);
 
   const [preset, setPreset] = useState<DateRangePreset>("thisYear");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
 
-  const filteredTrips = useMemo(() => {
+  const inRange = useMemo(() => {
     const range = resolveDateRange(preset, { start: customStart, end: customEnd });
     return trips.filter((t) => isWithinRange(t.shoppingDate, range));
   }, [trips, preset, customStart, customEnd]);
 
-  const summary = useMemo(() => {
-    const total = filteredTrips.reduce((s, t) => s + t.grandTotal, 0);
-    const count = filteredTrips.length;
-    const average = count > 0 ? total / count : 0;
-    const highest = filteredTrips.reduce((m, t) => Math.max(m, t.grandTotal), 0);
-    const lowestArr = filteredTrips.map((t) => t.grandTotal);
-    const lowest = lowestArr.length ? Math.min(...lowestArr) : 0;
-    return { total, count, average, highest, lowest };
-  }, [filteredTrips]);
+  const report = useMemo(() => {
+    const amounts = inRange.map((t) => t.grandTotal);
+    const total = sumTrips(inRange);
+    return {
+      total,
+      count: inRange.length,
+      average: inRange.length ? total / inRange.length : 0,
+      highest: amounts.length ? Math.max(...amounts) : 0,
+      lowest: amounts.length ? Math.min(...amounts) : 0,
+      months: monthlyColumns(inRange),
+      categories: categoryTotals(inRange),
+      stores: groupAmounts(inRange.map((t) => ({ name: t.storeName, amount: t.grandTotal }))),
+    };
+  }, [inRange]);
 
-  const monthlyData = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of filteredTrips) {
-      const key = format(parseISO(t.shoppingDate), "MMM yyyy");
-      map.set(key, (map.get(key) || 0) + t.grandTotal);
+  if (loading) return <DashboardSkeleton />;
+
+  const exportCsv = async () => {
+    try {
+      const { exportHistoryToCsv } = await import("../lib/exportBill");
+      exportHistoryToCsv(inRange);
+    } catch (e) {
+      showError(e, "We couldn't create that file. Check your connection and try again.");
     }
-    return Array.from(map.entries())
-      .map(([month, amount]) => ({ month, amount, sortKey: parseMonthKey(month) }))
-      .sort((a, b) => a.sortKey - b.sortKey)
-      .map(({ month, amount }) => ({ month, amount }));
-  }, [filteredTrips]);
+  };
 
-  const categoryData = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of filteredTrips) {
-      for (const it of t.items) {
-        map.set(it.category, (map.get(it.category) || 0) + it.total);
-      }
-    }
-    return Array.from(map.entries())
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredTrips]);
-
-  const storeData = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of filteredTrips) {
-      map.set(t.storeName, (map.get(t.storeName) || 0) + t.grandTotal);
-    }
-    return Array.from(map.entries())
-      .map(([store, amount]) => ({ store, amount }))
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 10);
-  }, [filteredTrips]);
-
-  if (loading) {
-    return (
-      <Box>
-        <Typography variant="h5" fontWeight={700} sx={{ mb: 3 }}>
-          Reports & Analytics
-        </Typography>
-        <CardListSkeleton count={4} />
-      </Box>
-    );
-  }
-
-  const fmt = (v: number) => formatCurrency(v, currency);
+  const panel = { p: { xs: 2, sm: 3 }, minWidth: 0 };
 
   return (
-    <Box>
+    <>
       <PageHeader
-        title="Reports & Analytics"
-        subtitle="See where your money goes, by month, category, and store."
+        title="Reports"
+        description="Where your money goes, by month, category and shop."
         action={
-          <Stack direction="row" spacing={1.5}>
-            <TextField label="Date range" select size="small" value={preset} onChange={(e) => setPreset(e.target.value as DateRangePreset)} sx={{ minWidth: 160 }}>
-              <MenuItem value="all">All time</MenuItem>
-              <MenuItem value="today">Today</MenuItem>
-              <MenuItem value="thisWeek">This week</MenuItem>
-              <MenuItem value="thisMonth">This month</MenuItem>
-              <MenuItem value="lastMonth">Last month</MenuItem>
-              <MenuItem value="thisYear">This year</MenuItem>
-              <MenuItem value="custom">Custom range</MenuItem>
+          <>
+            <TextField label="Date range" select value={preset} onChange={(e) => setPreset(e.target.value as DateRangePreset)} sx={{ width: { xs: "100%", sm: 176 } }}>
+              {DATE_RANGE_OPTIONS.map((o) => (
+                <MenuItem key={o.value} value={o.value}>
+                  {o.label}
+                </MenuItem>
+              ))}
             </TextField>
             {preset === "custom" && (
               <>
-                <TextField label="From" type="date" size="small" value={customStart} onChange={(e) => setCustomStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-                <TextField label="To" type="date" size="small" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField label="From" type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} sx={{ flex: { xs: 1, sm: "none" }, width: { sm: 168 } }} />
+                <TextField label="To" type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} sx={{ flex: { xs: 1, sm: "none" }, width: { sm: 168 } }} />
               </>
             )}
-          </Stack>
+            {inRange.length > 0 && (
+              <Button variant="outlined" startIcon={<FileDownloadOutlinedIcon />} onClick={exportCsv} sx={{ minHeight: 48 }}>
+                Export CSV
+              </Button>
+            )}
+          </>
         }
       />
 
-      <StaggerGroup>
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <StaggerItem sx={{ height: "100%" }}>
-            <StatCard label="Trips" value={String(summary.count)} raw={summary.count} format={(v) => String(Math.round(v))} icon={ShoppingCartOutlinedIcon} color="primary" />
-          </StaggerItem>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <StaggerItem sx={{ height: "100%" }}>
-            <StatCard label="Total Spending" value={fmt(summary.total)} raw={summary.total} format={fmt} icon={EqualizerOutlinedIcon} color="secondary" />
-          </StaggerItem>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <StaggerItem sx={{ height: "100%" }}>
-            <StatCard label="Highest Shopping" value={fmt(summary.highest)} raw={summary.highest} format={fmt} icon={TrendingUpOutlinedIcon} color="error" />
-          </StaggerItem>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <StaggerItem sx={{ height: "100%" }}>
-            <StatCard label="Lowest Shopping" value={fmt(summary.lowest)} raw={summary.lowest} format={fmt} icon={TrendingDownOutlinedIcon} color="success" />
-          </StaggerItem>
-        </Grid>
-      </Grid>
-      </StaggerGroup>
-
-      <Reveal delay={0.15}>
-      <Grid container spacing={2}>
-        <Grid size={12}>
-          <Card variant="outlined">
-            <CardContent>
-              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-                Monthly Spending
-              </Typography>
-              {monthlyData.length === 0 ? (
-                <Typography color="text.secondary">No data for this period.</Typography>
-              ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={monthlyData}>
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                    <XAxis dataKey="month" fontSize={12} interval={isMobile ? "preserveStartEnd" : 0} />
-                    <YAxis fontSize={12} width={70} tickFormatter={(v) => formatCurrency(v, currency)} />
-                    <Tooltip formatter={(v: unknown) => formatCurrency(Number(v) || 0, currency)} />
-                    <Bar dataKey="amount" fill={theme.palette.primary.main} radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
+      {inRange.length === 0 ? (
+        <Card>
+          {trips.length === 0 ? (
+            <EmptyState title="No spending to report yet" description="Add a trip and this page will show where the money goes." action={<Button component={RouterLink} to="/shopping/new" variant="contained">Add trip</Button>} />
+          ) : (
+            <EmptyState title="No trips in these dates" description="Pick a longer range, or look at everything you've logged." action={<Button variant="contained" onClick={() => { setPreset("all"); setCustomStart(""); setCustomEnd(""); }}>Show all time</Button>} />
+          )}
+        </Card>
+      ) : (
+        <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }, "& > .full": { gridColumn: "1 / -1" } }}>
+          <Box className="full">
+            <StatStrip
+              stats={[
+                { label: "Total spent", value: fmt(report.total) },
+                { label: "Trips", value: formatNumber(report.count) },
+                { label: "Average trip", value: fmt(report.average) },
+                { label: "Biggest trip", value: fmt(report.highest) },
+                { label: "Smallest trip", value: fmt(report.lowest) },
+              ]}
+            />
+          </Box>
+          <Card className="full" sx={panel}>
+            <Typography variant="h2">Spending by month</Typography>
+            <ColumnChart data={report.months} currency={currency} height={264} caption="Spending by month" />
           </Card>
-        </Grid>
-
-        <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined" sx={{ height: "100%" }}>
-            <CardContent>
-              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-                Spending by Category
-              </Typography>
-              {categoryData.length === 0 ? (
-                <Typography color="text.secondary">No data for this period.</Typography>
-              ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <PieChart>
-                    <Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
-                      {categoryData.map((_, i) => (
-                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(v: unknown) => formatCurrency(Number(v) || 0, currency)} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
+          <Card sx={panel}>
+            <Typography variant="h2">Spending by category</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
+              Item prices, before discounts, tax and charges.
+            </Typography>
+            <RankBars data={report.categories} currency={currency} caption="Spending by category" />
           </Card>
-        </Grid>
-
-        <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined" sx={{ height: "100%" }}>
-            <CardContent>
-              <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-                Spending by Store
-              </Typography>
-              {storeData.length === 0 ? (
-                <Typography color="text.secondary">No data for this period.</Typography>
-              ) : (
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={storeData} layout="vertical" margin={{ left: 24 }}>
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                    <XAxis type="number" fontSize={12} tickFormatter={(v) => formatCurrency(v, currency)} />
-                    <YAxis type="category" dataKey="store" fontSize={12} width={100} />
-                    <Tooltip formatter={(v: unknown) => formatCurrency(Number(v) || 0, currency)} />
-                    <Bar dataKey="amount" fill={theme.palette.secondary.main} radius={[0, 6, 6, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
+          <Card sx={panel}>
+            <Typography variant="h2">Spending by shop</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
+              {report.stores.length > 10 ? `Your top 10 of ${report.stores.length} shops, by bill total.` : "Bill totals."}
+            </Typography>
+            <RankBars data={report.stores.slice(0, 10)} total={report.total} currency={currency} caption="Spending by shop" />
           </Card>
-        </Grid>
-      </Grid>
-      </Reveal>
-    </Box>
+        </Box>
+      )}
+    </>
   );
-}
-
-function parseMonthKey(label: string): number {
-  const d = new Date(`01 ${label}`);
-  return d.getTime();
 }

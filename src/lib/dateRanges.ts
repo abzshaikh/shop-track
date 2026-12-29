@@ -8,6 +8,8 @@ import {
   startOfYear,
   endOfYear,
   subMonths,
+  format,
+  parseISO,
 } from "date-fns";
 import type { DateRangePreset } from "../types";
 
@@ -51,4 +53,23 @@ export function isWithinRange(dateIso: string, range: DateRange): boolean {
   if (range.start && d < range.start) return false;
   if (range.end && d > range.end) return false;
   return true;
+}
+
+export const DATE_RANGE_OPTIONS: { value: DateRangePreset; label: string }[] = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "thisWeek", label: "This week" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
+  { value: "thisYear", label: "This year" },
+  { value: "custom", label: "Custom dates" },
+];
+
+export function dateRangeLabel(preset: DateRangePreset, start = "", end = ""): string {
+  if (preset !== "custom") return DATE_RANGE_OPTIONS.find((o) => o.value === preset)?.label ?? "";
+  const day = (iso: string) => format(parseISO(iso), "d MMM yyyy");
+  if (start && end) return `${day(start)} to ${day(end)}`;
+  if (start) return `from ${day(start)}`;
+  if (end) return `up to ${day(end)}`;
+  return "Custom dates";
 }

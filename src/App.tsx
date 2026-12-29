@@ -6,7 +6,7 @@ import { DataProvider } from "./contexts/DataContext";
 import { ToastProvider } from "./contexts/ToastContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AppLayout from "./components/layout/AppLayout";
-import { FullPageLoader } from "./components/common/LoadingState";
+import { PageSkeleton, StartUp } from "./components/common/LoadingState";
 
 // Route-level code splitting keeps the initial bundle small — charts (Reports),
 // PDF export, and the bulk of the page code only load once a user navigates there.
@@ -28,13 +28,13 @@ const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 function AuthGate({ children }: { children: React.ReactNode }) {
   const { loading } = useAuth();
-  if (loading) return <FullPageLoader label="Starting ShopTrack…" />;
+  if (loading) return <StartUp />;
   return <>{children}</>;
 }
 
 function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) return <FullPageLoader />;
+  if (loading) return <StartUp />;
   if (user) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
@@ -50,7 +50,7 @@ function AuthenticatedLayout() {
     <ProtectedRoute>
       <DataProvider>
         <AppLayout>
-          <Suspense fallback={<FullPageLoader />}>
+          <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
         </AppLayout>
@@ -66,7 +66,7 @@ export default function App() {
         <BrowserRouter>
           <AuthProvider>
             <AuthGate>
-              <Suspense fallback={<FullPageLoader />}>
+              <Suspense fallback={<StartUp />}>
                 <Routes>
                   <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
                   <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />

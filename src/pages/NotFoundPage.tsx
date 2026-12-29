@@ -1,35 +1,27 @@
-import { Box, Button, Typography } from "@mui/material";
-import Stack from "../components/common/Stack";
+import { useEffect } from "react";
+import { Box, Button } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
-import { Reveal } from "../components/common/Motion";
+import EmptyState from "../components/common/EmptyState";
+import { Receipt } from "../components/common/Receipt";
 
 export default function NotFoundPage() {
+  useEffect(() => {
+    document.title = "Page not found | ShopTrack";
+  }, []);
   return (
-    <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", p: 3 }}>
-      <Reveal>
-        <Stack spacing={2} alignItems="center" textAlign="center">
-          <Typography
-            variant="h1"
-            fontWeight={800}
-            sx={{
-              fontSize: { xs: "4.5rem", sm: "6rem" },
-              backgroundImage: (t) => `linear-gradient(135deg, ${t.palette.primary.main}, ${t.palette.secondary.main})`,
-              backgroundClip: "text",
-              WebkitBackgroundClip: "text",
-              color: "transparent",
-            }}
-          >
-            404
-          </Typography>
-          <Typography variant="h6" fontWeight={700}>
-            Page not found
-          </Typography>
-          <Typography color="text.secondary">The page you're looking for doesn't exist.</Typography>
-          <Button component={RouterLink} to="/" variant="contained" size="large" sx={{ mt: 1 }}>
-            Back to Dashboard
-          </Button>
-        </Stack>
-      </Reveal>
+    <Box component="main" sx={{ minHeight: "100vh", boxSizing: "border-box", display: "grid", placeItems: "center", p: 2 }}>
+      <Receipt sx={{ width: "100%", maxWidth: 480 }}>
+        <EmptyState
+          isPageTitle
+          title="This page isn't here"
+          description="The link may be old or mistyped. Your trips and lists are safe on the dashboard."
+          action={
+            <Button component={RouterLink} to="/" variant="contained">
+              Go to dashboard
+            </Button>
+          }
+        />
+      </Receipt>
     </Box>
   );
 }

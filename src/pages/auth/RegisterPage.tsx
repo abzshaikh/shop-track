@@ -3,26 +3,24 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import { Alert, Button, Link, TextField } from "@mui/material";
-import Stack from "../../components/common/Stack";
+import { Alert, Box, Link, TextField } from "@mui/material";
+import { passwordRule } from "./passwordRule";
 import AuthLayout from "./AuthLayout";
+import PasswordField from "../../components/common/PasswordField";
+import BusyButton from "../../components/common/BusyButton";
 import { useAuth } from "../../contexts/AuthContext";
 import { getFriendlyErrorMessage } from "../../lib/errors";
 
 const schema = z
   .object({
-    firstName: z.string().min(1, "First name is required"),
-    lastName: z.string().min(1, "Last name is required"),
-    email: z.string().min(1, "Email is required").email("Enter a valid email address"),
-    password: z
-      .string()
-      .min(6, "Password must be at least 6 characters")
-      .regex(/[A-Za-z]/, "Password must include a letter")
-      .regex(/[0-9]/, "Password must include a number"),
-    confirmPassword: z.string().min(1, "Please confirm your password"),
+    firstName: z.string().trim().min(1, "Enter your first name."),
+    lastName: z.string().trim().min(1, "Enter your last name."),
+    email: z.string().trim().min(1, "Enter your email address.").email("Enter an email like name@example.com."),
+    password: passwordRule,
+    confirmPassword: z.string().min(1, "Type the password again."),
   })
   .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match",
+    message: "The two passwords are different. Type the same one in both.",
     path: ["confirmPassword"],
   });
 type FormValues = z.infer<typeof schema>;
@@ -36,7 +34,7 @@ export default function RegisterPage() {
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(schema), mode: "onTouched",
     defaultValues: { firstName: "", lastName: "", email: "", password: "", confirmPassword: "" },
   });
 
@@ -46,18 +44,20 @@ export default function RegisterPage() {
       await registerUser(values.firstName, values.lastName, values.email, values.password);
       navigate("/", { replace: true });
     } catch (e) {
-      setError(getFriendlyErrorMessage(e, "Unable to create your account."));
+      setError(getFriendlyErrorMessage(e, "We couldn't create your account. Check your connection and try again."));
     }
   };
 
   return (
-    <AuthLayout title="Create your account" subtitle="Start tracking your shopping expenses in minutes">
+    <AuthLayout title="Create your account" subtitle="Keep every bill in one place and see what each month costs.">
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <Stack spacing={2}>
+        <Box sx={{ display: "grid", gap: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
-          <Stack direction="row" spacing={2}>
+          <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             <TextField
               label="First name"
+              required
+              autoComplete="given-name"
               fullWidth
               {...register("firstName")}
               error={!!errors.firstName}
@@ -65,14 +65,18 @@ export default function RegisterPage() {
             />
             <TextField
               label="Last name"
+              required
+              autoComplete="family-name"
               fullWidth
               {...register("lastName")}
               error={!!errors.lastName}
               helperText={errors.lastName?.message}
             />
-          </Stack>
+          </Box>
           <TextField
             label="Email"
+            required
+            placeholder="name@example.com"
             type="email"
             autoComplete="email"
             fullWidth
@@ -80,17 +84,17 @@ export default function RegisterPage() {
             error={!!errors.email}
             helperText={errors.email?.message}
           />
-          <TextField
+          <PasswordField
             label="Password"
-            type="password"
+            required
             autoComplete="new-password"
             fullWidth
             {...register("password")}
             error={!!errors.password}
-            helperText={errors.password?.message}
+            helperText={errors.password?.message ?? "At least 6 characters, with a letter and a number."}
           />
           <TextField
-            label="Confirm password"
+            label="Password again"
             type="password"
             autoComplete="new-password"
             fullWidth
@@ -98,13 +102,13 @@ export default function RegisterPage() {
             error={!!errors.confirmPassword}
             helperText={errors.confirmPassword?.message}
           />
-          <Button type="submit" variant="contained" size="large" disabled={isSubmitting}>
-            {isSubmitting ? "Creating account…" : "Create Account"}
-          </Button>
-          <Link component={RouterLink} to="/login" variant="body2" textAlign="center">
-            Already have an account? Log in
+          <BusyButton type="submit" size="large" busy={isSubmitting} busyLabel="Creating account…">
+            Create account
+          </BusyButton>
+          <Link component={RouterLink} to="/login" sx={{ py: 1.25, textAlign: "center" }}>
+            Log in instead
           </Link>
-        </Stack>
+        </Box>
       </form>
     </AuthLayout>
   );
