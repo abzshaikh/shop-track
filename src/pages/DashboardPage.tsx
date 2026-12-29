@@ -174,13 +174,16 @@ export default function DashboardPage() {
                   const isLast = i === monthlyTrend.length - 1;
                   const pct = Math.max(6, (bucket.total / maxTrend) * 100);
                   return (
-                    <Box key={bucket.label} sx={{ flex: 1, textAlign: "center" }}>
+                    // Full-height column: the bar's height is a percentage, which
+                    // resolves to 0 unless its parent has a definite height.
+                    <Box key={bucket.label} sx={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end" }}>
                       <Box
                         component={reduceMotion ? "div" : motion.div}
                         initial={reduceMotion ? undefined : { height: 0 }}
                         animate={{ height: `${pct}%` }}
                         transition={{ duration: 0.6, delay: 0.05 * i, ease: [0.16, 1, 0.3, 1] }}
                         sx={{
+                          width: "100%",
                           height: reduceMotion ? `${pct}%` : undefined,
                           borderRadius: "4px 4px 0 0",
                           bgcolor: isLast ? "primary.main" : alpha(theme.palette.primary.main, theme.palette.mode === "light" ? 0.28 : 0.32),

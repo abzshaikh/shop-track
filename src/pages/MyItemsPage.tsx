@@ -97,10 +97,10 @@ export default function MyItemsPage() {
             Add Item
           </Typography>
           <Grid container spacing={1.5}>
-            <Grid size={{ xs: 12, sm: 4 }}>
+            <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
               <TextField label="Item name" fullWidth value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
             </Grid>
-            <Grid size={{ xs: 6, sm: 3 }}>
+            <Grid size={{ xs: 6, sm: 6, lg: 2 }}>
               <TextField label="Category" select fullWidth value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
                 {categories.map((c) => (
                   <MenuItem key={c.id} value={c.name}>
@@ -109,7 +109,7 @@ export default function MyItemsPage() {
                 ))}
               </TextField>
             </Grid>
-            <Grid size={{ xs: 6, sm: 2 }}>
+            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
               <TextField label="Default unit" select fullWidth value={form.defaultUnit} onChange={(e) => setForm((f) => ({ ...f, defaultUnit: e.target.value as Unit }))}>
                 {UNITS.map((u) => (
                   <MenuItem key={u} value={u}>
@@ -118,10 +118,10 @@ export default function MyItemsPage() {
                 ))}
               </TextField>
             </Grid>
-            <Grid size={{ xs: 6, sm: 2 }}>
+            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
               <TextField label="Last price" type="number" fullWidth value={form.lastPrice} onChange={(e) => setForm((f) => ({ ...f, lastPrice: e.target.value }))} />
             </Grid>
-            <Grid size={{ xs: 6, sm: 1 }}>
+            <Grid size={{ xs: 6, sm: 4, lg: 2 }}>
               <Button fullWidth variant="contained" sx={{ height: "100%" }} startIcon={<AddIcon />} disabled={saving || !form.name.trim()} onClick={handleAdd}>
                 Add
               </Button>

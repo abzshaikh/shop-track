@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Leftover lock/tmp files Claude couldn't delete directly (safe to delete this folder)
+_to_delete/

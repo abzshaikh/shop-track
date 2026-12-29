@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Alert, Avatar, Box, Button, Card, CardContent, Divider, MenuItem, TextField, Typography } from "@mui/material";
@@ -130,13 +130,20 @@ export default function ProfilePage() {
               </Stack>
               <TextField label="Email" fullWidth value={profile?.email || ""} disabled helperText="Email cannot be changed" />
               <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-                <TextField label="Currency" select fullWidth {...profileForm.register("currency")}>
-                  {CURRENCIES.map((c) => (
-                    <MenuItem key={c.code} value={c.code}>
-                      {c.symbol} {c.code} — {c.label}
-                    </MenuItem>
-                  ))}
-                </TextField>
+                {/* MUI selects need a controlled value; register() alone leaves the box looking empty. */}
+                <Controller
+                  name="currency"
+                  control={profileForm.control}
+                  render={({ field: { ref, ...field } }) => (
+                    <TextField label="Currency" select fullWidth inputRef={ref} {...field} value={field.value ?? "INR"}>
+                      {CURRENCIES.map((c) => (
+                        <MenuItem key={c.code} value={c.code}>
+                          {c.symbol} {c.code} — {c.label}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                />
                 <TextField
                   label="Default tax percentage"
                   type="number"
